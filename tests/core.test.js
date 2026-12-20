@@ -8,3 +8,7 @@ test('ranking respeita soma diária e último acumulado e ignora cancelamentos',
  const {rankPDVs}=await import('../lib/core.js');const r=[{pdv:'001',date:'2025-01-01',time:'12:00',amount:100},{pdv:'1',date:'2025-01-02',time:'12:00',amount:200},{pdv:'2',date:'2025-01-02',time:'12:00',amount:250},{pdv:'3',date:'2025-01-02',time:'12:00',amount:999,voided:true}];
  assert.deepEqual(rankPDVs(r,'daily').map(x=>x.amount),[300,250]);assert.deepEqual(rankPDVs(r,'progressive').map(x=>x.amount),[250,200]);assert.equal(rankPDVs(r,'daily')[0].quantity,2);
 });
+test('sugestão de fundo usa troco e respeita centavos representáveis',async()=>{
+ const {suggestFund,countTotal}=await import('../lib/core.js');
+ for(const n of [0,5,48000,50000,48001,1000000]){const s=suggestFund(n);assert.equal(s.total+s.remaining,n);assert.equal(countTotal(s.counts),s.total);assert.equal(s.counts.at(-1),0);assert(s.remaining<5)}
+});
