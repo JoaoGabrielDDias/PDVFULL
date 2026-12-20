@@ -1,6 +1,6 @@
-# FUNDO DE TROCO 360 — V1.3 Smart OCR Edition
+# FUNDO DE TROCO 360 — V2.0 Controle de Caixa
 
-Sistema responsivo de conciliação do fechamento X com contagem física do fundo de troco. Código fonte em HTML, CSS e JavaScript, API Node.js, MongoDB Atlas, Vercel, Tesseract.js, Chart.js, jsPDF, ExcelJS e PWA.
+Sistema responsivo de conciliação do fechamento X com contagem física do fundo de troco. Código fonte em HTML, CSS e JavaScript, API Node.js, MongoDB Atlas, Vercel, Chart.js, jsPDF, ExcelJS e PWA.
 
 ## 1. Testar no computador (sem MongoDB)
 
@@ -32,7 +32,7 @@ Abra http://localhost:3000. Usuário de **demonstração local**: `demo`; senha:
 
 Para gerar um segredo: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`.
 Em ambiente local com MongoDB, use `Remove-Item Env:APP_DEMO -ErrorAction SilentlyContinue` no PowerShell (ou `unset APP_DEMO` no Linux/macOS) e reinicie o servidor.
-Não inclua dados de clientes nos documentos fotografados. Verifique autorização interna para guardar comprovantes, imagens e informações financeiras.
+Verifique autorização interna para guardar informações financeiras e imagens históricas.
 
 ## 3. GitHub + Vercel
 
@@ -41,38 +41,32 @@ Crie um repositório privado e vazio no GitHub. Na pasta do projeto execute:
 ```bash
 git init
 git add .
-git commit -m "Fundo de Troco 360 V1.1"
+git commit -m "Fundo de Troco 360 V2.0"
 git branch -M main
 git remote add origin https://github.com/SEU_USUARIO/SEU_REPOSITORIO.git
 git push -u origin main
 ```
 
-Na Vercel: New Project → importe o repositório → Framework Preset Other → adicione as 6 variáveis de ambiente acima → Deploy. A configuração está em `vercel.json`: build `npm run build`, saída `public`, função `/api/index`. Dependências e recursos OCR são copiados durante o build; não versionar `node_modules`, `public/vendor`, nem `.env`. Depois de mudar as variáveis, faça novo deploy. O aplicativo exige HTTPS para a experiência de instalação/PWA no celular.
+Na Vercel: New Project → importe o repositório → Framework Preset Other → adicione as 6 variáveis de ambiente acima → Deploy. A configuração está em `vercel.json`: build `npm run build`, saída `public`, função `/api/index`. Dependências de gráficos e relatórios são copiadas durante o build; não versionar `node_modules`, `public/vendor`, nem `.env`. Depois de mudar as variáveis, faça novo deploy. O aplicativo exige HTTPS para a experiência de instalação/PWA no celular.
 
-## 4. Operação e regras
+## 4. Operação V2.0
 
-- Semana: **segunda a domingo**, com data operacional confirmada pelo usuário.
-- Scanner automático: escolha uma foto na galeria ou tire uma foto na câmera e confirme no aparelho. O OCR inicia sem botão adicional. A foto em resolução maior é lida inicialmente e com contraste reforçado; quando há baixa confiança, ausência ou conflito, tenta tratamento adaptativo de sombras e traços. A opção Leitura profunda força as três tentativas. A foto armazenada permanece separada dos filtros. Use Girar foto se o texto estiver de lado. 
-- Comprovante de fechamento X: prioridade exclusiva para DINHEIRO CALCULADO; ignora DINHEIRO INFORMADO, MALOTE, VALE TROCA, ANULA VENDA ONLINE e DIVERGÊNCIA. Aceita PDV com pontilhado e repetição idêntica; prefere DATA MOV e HORA. Reconstrói linhas a partir das posições OCR para auxiliar leitura de colunas e, se possível, relê recortes dos números ampliados com caracteres limitados. Caso falte o campo ou haja divergência, preencha manualmente; as alternativas monetárias reconhecidas são exibidas quando disponíveis. Se a data pertencer a outra semana, abra a indicada sem perder a foto.
-- Anotações e outros formatos sem marcadores de comprovante: PDV (números de até 8 dígitos) e VALOR CALCULADO / SOMA CALCULADA / TOTAL CALCULADO / outras expressões com CALCULADO ou CALCULADA. Não usa TOTAL ACUMULADO, TOTAL VENDAS ou outros valores sem rótulo calculado. O campo pode estar na mesma linha ou em uma linha exclusivamente numérica logo abaixo. Valor zero explícito é válido; ausência de informação não se torna zero. Uma anotação como CALCULADO 120 e PDV 7 pode ser interpretada como R$ 120,00, com aviso para revisão. Rótulos PDV/CALCULADO separados por espaços e alguns erros seguros nos rótulos são aceitos. Não se corrige automaticamente dígitos do valor. Se houver leituras conflitantes ou PDV com baixa confiança, revise manualmente. 
-- Data e horário: permanecem no histórico e auditoria, preenchidos a partir de informações detectadas ou da data/horário do registro. Confira a seção de data e hora quando o fechamento foi emitido em outro momento. O sistema não exige número de documento/COO. A confirmação manual é necessária antes de salvar qualquer registro.
-- Duplicidade: bloqueia a mesma foto comprimida e o mesmo PDV + data + horário dentro da semana. Zeros à esquerda do PDV são ignorados na comparação. Um valor igual no mesmo PDV e dia, mas horário diferente, exige confirmação explícita. Uma foto refeita pode não ter o mesmo hash; isso não comprova identidade do documento. Para corrigir, cancele o registro com justificativa e registre novamente. 
-- Migração V1.0/V1.1 → V1.2: mantenha o mesmo MONGODB_DB e as demais variáveis da Vercel. Os registros anteriores com número de documento continuam no banco, sem exibição do número nas novas telas e relatórios. Não é necessária migração destrutiva. O preset Other foi explicitado por framework:null. Após publicar, feche as abas antigas/PWA e carregue a nova versão.
-- A pasta exemplos/ contém três comprovantes fictícios PNG para testar o OCR (R$ 1.250,00; zero; R$ 250,50). Use uma semana de teste e não misture os exemplos aos registros reais.
-- Soma diária: soma os valores dos documentos válidos, individuais e independentes; não use se o X já acumula valores.
-- Acumulado progressivo: usa o último documento de cada PDV (data + horário) e soma esses últimos valores. Pressupõe que cada caixa acumula desde o início da semana, sem reinício. Se houver reinícios, sangrias ou subtotais diferentes, utilize o método correto e ajuste autorizado. Não se soma um acumulado com o acumulado anterior.
-- Ajuste: valor líquido autorizado (positivo para entrada/saldo inicial, negativo para retirada) com justificativa. Não soma movimentações que já estejam incluídas no X.
-- Conferência: cédulas de R$ 2 a R$ 200 e moedas de R$ 0,01 a R$ 1; cálculos em centavos inteiros. Divergência = físico − esperado. Justificativa obrigatória se diferente de zero. Alterações de documentos ou configurações invalidam a contagem anterior.
-- Encerrar: somente após salvar a conferência; bloqueia registros/contagens/configurações. Reabertura exige justificativa. Auditoria informa responsável, data e ação, incluindo contagens. A auditoria é da aplicação, não um livro contábil inviolável; administrador do banco pode alterá-la.
-- Histórico e relatórios: lista até 104 semanas; PDF e XLSX da semana selecionada incluem valores, fechamentos, contagem e auditoria. Fotos são consultadas separadamente. Não há envio automático para terceiros.
-- PWA: instalar a partir do navegador compatível; cacheia somente recursos estáticos. Login, registros, histórico e conciliação exigem conexão, sem cache de API ou fila offline.
-- Conta: esta V1.3 usa uma única conta administrativa por implantação/loja, configurada por variáveis de ambiente, com cookie HttpOnly assinado, sessão de 8 horas, rate limit de login e proteção de origem. Para vários responsáveis individuais, implemente cadastro, papéis e credenciais por matrícula numa próxima versão. Use senha forte e mantenha o repositório privado.
-- Armazenamento: fotos são compactadas para JPEG (até 180 mil caracteres base64), e mantidas junto da semana por simplicidade; limite de 70 documentos (inclusive cancelados) e 1.000 eventos por semana para respeitar tamanho BSON. Para muitas lojas/PDVs, migre imagens para armazenamento de objetos e documentos para coleção separada.
+- O registro é manual: informe data, PDV numérico e valor (zero também é válido). O horário é preenchido automaticamente e pode ser ajustado. Não há scanner, câmera ou Tesseract.
+- **Períodos personalizados**: selecione início e fim (até 366 dias), inclusive entre semanas, por exemplo 06/12 a 19/12. A data do movimento deve estar dentro do intervalo. Um mesmo lançamento aparece em todos os intervalos que contêm sua data, sem cópia ou duplicação. O histórico lista os últimos 150 períodos em que houve alguma operação.
+- **Fundo de caixa**: inicia em R$ 480,00, configurável para a loja, separado do movimento. A alteração afeta períodos abertos, invalida suas conferências e é auditada. Períodos encerrados preservam o fundo utilizado ao fechar.
+- **Conciliação**: saldo esperado = movimento + fundo + ajustes autorizados. O gráfico e o total de movimento excluem o fundo. Divergência = físico menos saldo esperado. Justificativa obrigatória se diferente de zero.
+- Soma diária: soma todos os fechamentos independentes. Progressivo: soma apenas o último X de cada PDV dentro do intervalo; use somente se os valores do caixa acumularem desde o início desse intervalo sem reinício.
+- Pode editar um lançamento com justificativa, ou cancelá-lo. O mesmo PDV + data + horário é bloqueado; o mesmo valor no mesmo PDV e dia em horário diferente exige confirmação.
+- Alterações de registros invalidam as conferências abertas dos intervalos que abrangem as datas afetadas. Fechamentos encerrados bloqueiam alterações nas suas datas, inclusive por outro intervalo. Não é possível encerrar dois períodos sobrepostos; reabra o anterior com justificativa.
+- Histórico, PDF, Excel, modo escuro, PWA e auditoria continuam disponíveis. A API exige conexão; não existe fila offline.
 
-## 5. Testes
+## 5. Atualização e dados existentes
 
-`npm test`: testes automáticos de valores, semanas, modalidades, OCR, sessão, duplicidade, concorrência, fechamento, cancelamento e auditoria no modo de demonstração.
-O layout real do comprovante X da loja não foi fornecido. Envie uma amostra sem dados pessoais para ajustar o parser e testar fotos reais de papel térmico. O MongoDB de produção, Vercel e permissões de câmera do aparelho devem ser validados após implantação.
+Mantenha o mesmo MongoDB, código da loja e variáveis de ambiente. A primeira chamada autenticada cria a coleção `movement_ledger_v2` com os registros e metadados da coleção antiga `weeks`. A original permanece intacta, incluindo as imagens históricas. Não há novas imagens. Os fechamentos antigos encerrados mantêm a regra original (fundo 0), pois o fundo não fazia parte dos cálculos anteriores; as conferências abertas são invalidadas para refletir o novo fundo. Ajustes e modalidades antigas são mantidos no intervalo semanal original; ao consultar um intervalo personalizado, configure seus ajustes próprios, evitando duplicidade de saldo. A API antiga de escrita fica desativada após a atualização: feche abas/PWA antigas e carregue a V2.0.
+
+O armazenamento usa um documento de movimento por loja, com controle de versão otimista, limite de 25.000 registros e limite preventivo de 13 MiB. Para volumes maiores, arquive períodos e migre para coleções separadas. Faça backup do banco antes da atualização. A auditoria é da aplicação, não inviolável pelo administrador do banco.
+
+`npm test`: testes de centavos, períodos, fundo, importação de registros, duplicidade, edição, concorrência, fechamento e invalidação de conferências sobrepostas. O modo de demonstração não testa o MongoDB de produção.
 
 ## 6. Imagens
 
@@ -93,6 +87,3 @@ Não se destinam a impressão ou reprodução física de dinheiro. Não autentic
 - server.mjs: execução local, build.mjs: bibliotecas locais.
 - tests/: testes Node.
 
-### Leitura de anotações e papel térmico (V1.3)
-
-Escreva em letra de forma, com duas linhas CALCULADO 120,50 e PDV 007, em caneta escura e sobre papel claro. O OCR local é treinado principalmente para texto impresso: caligrafia cursiva, tinta ausente, reflexos e forte borrão podem exigir preenchimento manual. Não há garantia de leitura de manuscritos. A concordância de leituras é usada como apoio; divergências são sinalizadas, nunca escolhidas automaticamente. O botão Voltar retorna à tela anterior e Visão geral abre o dashboard sem apagar o rascunho do scanner.

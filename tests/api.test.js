@@ -1,13 +1,31 @@
 import test from 'node:test';import assert from 'node:assert/strict';import express from 'express';import handler from '../api/index.js';
-test('API: sessão, duplicidade, concorrência, contagem, fechamento e auditoria',async()=>{process.env.APP_DEMO='1';delete process.env.VERCEL;const app=express();app.use(express.json());app.all('/api/index',handler);const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const url='http://127.0.0.1:'+server.address().port+'/api/index';let cookie='';const req=async(action,body,query='')=>{const r=await fetch(url+'?action='+action+query,{method:body===undefined?'GET':'POST',headers:{cookie,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')}};try{assert.equal((await req('me')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];const week='2026-12-14';const q='&week='+week;let s=(await req('state',undefined,q)).data;const change=async(a,b)=>{const r=await req(a,{...b,week,version:s.version});if(r.status===200)s=r.data;return r};const rec={date:'2026-12-19',time:'12:00',pdv:'003',amount:10000};assert.equal((await change('record',rec)).status,200);assert.equal((await change('record',rec)).status,409);assert.equal((await req('record',{...rec,time:'12:01',week,version:0})).status,409);assert.equal((await change('count',{counts:Array(13).fill(0),reason:''})).status,400);const counts=Array(13).fill(0);counts[1]=1;assert.equal((await change('count',{counts})).status,200);assert.equal((await change('close',{})).status,200);assert.equal((await change('record',{...rec,time:'12:02'})).status,409);assert.equal((await change('reopen',{reason:'Revisão autorizada'})).status,200);assert.equal((await change('void',{id:s.records[0].id,reason:'Documento incorreto'})).status,200);assert.equal(s.counts,null);assert.equal(s.audit.length,5);assert.equal((await req('history')).data.length,1);
-const zeroWeek='2026-12-21';s=(await req('state',undefined,'&week='+zeroWeek)).data;
-const z={date:'2026-12-21',time:'12:00',pdv:'007',amount:0};
-const postZero=async(a,b)=>{const r=await req(a,{...b,week:zeroWeek,version:s.version});if(r.status===200)s=r.data;return r};
-assert.equal((await postZero('record',z)).status,200);
-assert.equal(s.records[0].amount,0);assert.equal(s.records[0].doc,undefined);
-assert.equal((await postZero('record',{...z,pdv:'7'})).status,409);
-assert.equal((await postZero('record',{...z,time:'12:01'})).status,409);
-assert.equal((await postZero('record',{...z,time:'12:01',allowRepeat:true})).status,200);
-assert.equal((await postZero('record',{...z,time:'12:02',pdv:'abc'})).status,400);
-assert.equal((await postZero('count',{counts:Array(13).fill(0)})).status,200);
-assert.equal((await postZero('close',{})).status,200)}finally{server.close()}})
+test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, segurança',async()=>{
+ process.env.APP_DEMO='1';delete process.env.VERCEL;
+ const app=express();app.use(express.json());app.all('/api/index',handler);const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ const url='http://127.0.0.1:'+server.address().port+'/api/index';let cookie='';
+ const req=async(action,body,query='')=>{const r=await fetch(url+'?action='+action+query,{method:body===undefined?'GET':'POST',headers:{cookie,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')}};
+ try{
+ assert.equal((await req('me')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
+ const a='2026-12-06',b='2026-12-19',q='&start='+a+'&end='+b;
+ let s=(await req('state',undefined,q)).data;assert.equal(s.fund,48000);assert.equal(s.movement,0);assert.equal(s.expected,48000);
+ const change=async(action,data)=>{const r=await req(action,{...data,start:a,end:b,version:s.version});if(r.status===200)s=r.data;return r};
+ const r={date:'2026-12-06',time:'10:00',pdv:'003',amount:10000};assert.equal((await change('record',r)).status,200);
+ assert.equal((await change('record',r)).status,409);
+ assert.equal((await change('record',{...r,date:'2026-12-19',pdv:'005',amount:20000})).status,200);
+ assert.equal(s.movement,30000);assert.equal(s.expected,78000);
+ const sub=(await req('state',undefined,'&start=2026-12-14&end=2026-12-20')).data;assert.equal(sub.movement,20000);assert.equal(sub.fund,48000);
+ assert.equal((await change('fund',{fund:50000})).status,200);assert.equal(s.movement,30000);assert.equal(s.expected,80000);
+ const id=s.records[0].id;
+ assert.equal((await change('edit',{...r,id,amount:15000,reason:'Correção'})).status,200);assert.equal(s.movement,35000);assert.equal(s.expected,85000);
+ assert.equal((await req('record',{...r,start:a,end:b,version:0})).status,409);
+ assert.equal((await change('count',{counts:Array(13).fill(0)})).status,400);
+ const counts=Array(13).fill(0);counts[0]=4;counts[2]=1;assert.equal((await change('count',{counts})).status,200);assert.equal((await change('close',{})).status,200);
+ assert.equal((await change('fund',{fund:60000})).status,200);assert.equal(s.fund,50000);assert.equal(s.storeFund,60000);assert.equal(s.expected,85000);
+ const next=(await req('state',undefined,'&start=2026-12-14&end=2026-12-20')).data;assert.equal(next.fund,60000);assert.equal((await req('record',{...r,date:'2026-12-19',start:'2026-12-14',end:'2026-12-20',version:next.version})).status,409);
+ assert.equal((await change('reopen',{reason:'Revisão'})).status,200);assert.equal(s.fund,60000);assert.equal(s.counts,null);
+ assert.equal((await change('void',{id,reason:'Erro'})).status,200);assert.equal(s.movement,20000);
+ assert.equal((await change('record',{...r,date:'2026-12-19',pdv:'006',amount:0})).status,200);
+ assert.equal((await change('record',{...r,date:'2026-12-20'})).status,400);
+ assert.equal((await req('history')).data.length,1);assert.equal((await req('state',undefined,'&start=2026-12-20&end=2026-12-01')).status,400);
+ }finally{server.close()}
+});
