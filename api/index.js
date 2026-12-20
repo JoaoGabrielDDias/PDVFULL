@@ -1,6 +1,6 @@
 import {MongoClient} from 'mongodb';
 import {createHmac,timingSafeEqual,randomUUID,createHash} from 'node:crypto';
-import {weekOf,validDate,totals,countTotal} from '../lib/core.js';
+import {weekOf,validDate,totals,countTotal,normalizePDV,samePDV} from '../lib/core.js';
 let conn;const memory=new Map(),attempts=new Map();
 const demo=()=>process.env.APP_DEMO==='1'&&!process.env.VERCEL&&process.env.NODE_ENV!=='production';
 async function db(){if(!conn)conn=new MongoClient(process.env.MONGODB_URI).connect().catch(e=>{conn=null;throw e});return (await conn).db(process.env.MONGODB_DB||'fundo_troco_360')}
@@ -40,9 +40,21 @@ if(b.version!==w.version)throw fail('Dados desatualizados. Recarregue.',409);
 if(w.closed&&action!=='reopen')throw fail('Semana fechada. Reabra com justificativa.',409);
 let detail='';
 switch(action){
-case 'record':{if(w.records.length>=70)throw fail('Limite de 70 documentos por semana.');const date=str(b.date,10),time=str(b.time,5),pdv=str(b.pdv,12).toUpperCase(),doc=str(b.doc,40).toUpperCase(),amount=b.amount;if(!validDate(date)||weekOf(date)!==week||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!pdv||!doc||!Number.isSafeInteger(amount)||amount<0||amount>1e10)throw fail('Preencha data, hora, PDV, documento e valor válidos.');const image=str(b.image,180000);if(b.image&&(String(b.image).length>180000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image)))throw fail('Imagem inválida ou grande demais.');const hash=image?createHash('sha256').update(image).digest('hex'):'';if(w.records.some(r=>!r.voided&&((r.date===date&&r.pdv===pdv&&r.doc===doc)||(hash&&r.hash===hash)||(w.mode==='progressive'&&r.date===date&&r.time===time&&r.pdv===pdv))))throw fail('Possível duplicidade: documento, foto ou horário do PDV já registrado.',409);w.records.push({id:randomUUID(),date,time,pdv,doc,amount,image,hash,source:b.source==='ocr'?'OCR validado':'Manual',label:str(b.label,40),by:user,createdAt:new Date().toISOString()});detail=pdv+' / '+doc+' / '+amount+' centavos';w.counts=null;break}
-case 'void':{const reason=str(b.reason,300),r=w.records.find(r=>r.id===b.id&&!r.voided);if(!r||!reason)throw fail('Documento e justificativa obrigatórios.');r.voided=true;r.voidReason=reason;detail=r.doc+': '+reason;w.counts=null;break}
-case 'settings':{if(!['daily','progressive'].includes(b.mode)||!Number.isSafeInteger(b.adjustment)||Math.abs(b.adjustment)>1e10||(b.adjustment!==0&&!str(b.reason,300)))throw fail('Configuração inválida. Justifique ajustes.');if(b.mode==='progressive'){const seen=new Set();for(const r of w.records.filter(r=>!r.voided)){const k=r.pdv+r.date+r.time;if(seen.has(k))throw fail('Horários iguais no mesmo PDV. Corrija antes de mudar.');seen.add(k)}}detail=w.mode+' → '+b.mode+'; ajuste '+w.adjustment+' → '+b.adjustment+'; '+str(b.reason,300);w.mode=b.mode;w.adjustment=b.adjustment;w.adjustReason=str(b.reason,300);w.counts=null;break}
+case 'record':{
+if(w.records.length>=70)throw fail('Limite de 70 registros por semana.');
+const date=str(b.date,10),time=str(b.time,5),pdv=str(b.pdv,12),amount=b.amount;
+if(!validDate(date)||weekOf(date)!==week||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!normalizePDV(pdv)||!Number.isSafeInteger(amount)||amount<0||amount>1e10)throw fail('Preencha PDV numérico, valor, data e horário válidos.');
+const image=str(b.image,180000);if(b.image&&(String(b.image).length>180000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(image)))throw fail('Imagem inválida ou grande demais.');
+const hash=image?createHash('sha256').update(image).digest('hex'):'';
+const active=w.records.filter(r=>!r.voided);
+if(active.some(r=>hash&&r.hash===hash))throw fail('Esta mesma foto já está registrada.',409);
+if(active.some(r=>r.date===date&&r.time===time&&samePDV(r.pdv,pdv)))throw fail('Já existe um fechamento deste PDV na mesma data e horário. Confira o registro existente.',409);
+const repeated=active.some(r=>r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);
+if(repeated&&b.allowRepeat!==true)throw fail('Já existe o mesmo valor neste PDV hoje. Confirme se é um novo fechamento.',409);
+w.records.push({id:randomUUID(),date,time,pdv,amount,image,hash,source:b.source==='ocr'?'OCR validado':'Manual',label:str(b.label,40),by:user,createdAt:new Date().toISOString()});
+detail='PDV '+pdv+' / '+amount+' centavos'+(repeated?' / repetição confirmada':'');w.counts=null;break}
+case 'void':{const reason=str(b.reason,300),r=w.records.find(r=>r.id===b.id&&!r.voided);if(!r||!reason)throw fail('Registro e justificativa obrigatórios.');r.voided=true;r.voidReason=reason;detail='PDV '+r.pdv+' / '+r.date+' '+r.time+': '+reason;w.counts=null;break}
+case 'settings':{if(!['daily','progressive'].includes(b.mode)||!Number.isSafeInteger(b.adjustment)||Math.abs(b.adjustment)>1e10||(b.adjustment!==0&&!str(b.reason,300)))throw fail('Configuração inválida. Justifique ajustes.');if(b.mode==='progressive'){const seen=new Set();for(const r of w.records.filter(r=>!r.voided)){const k=(normalizePDV(r.pdv)||r.pdv)+r.date+r.time;if(seen.has(k))throw fail('Horários iguais no mesmo PDV. Corrija antes de mudar.');seen.add(k)}}detail=w.mode+' → '+b.mode+'; ajuste '+w.adjustment+' → '+b.adjustment+'; '+str(b.reason,300);w.mode=b.mode;w.adjustment=b.adjustment;w.adjustReason=str(b.reason,300);w.counts=null;break}
 case 'count':{if(!w.records.some(r=>!r.voided))throw fail('Registre um fechamento X antes.');const n=countTotal(b.counts),expected=totals(w.records,w.mode)+w.adjustment;if(expected<0)throw fail('Saldo esperado negativo; revise ajustes.');const reason=str(b.reason,300);if(n!==expected&&!reason)throw fail('Justifique a divergência.');w.counts=b.counts;w.countReason=reason;w.countBy=user;w.countAt=new Date().toISOString();detail='Físico '+n+'; esperado '+expected+'; '+reason+'; quantidades '+b.counts.join(',');break}
 case 'close':{if(!w.counts)throw fail('Salve uma conferência antes de fechar.');w.closed=true;w.closedAt=new Date().toISOString();detail='Semana encerrada';break}
 case 'reopen':{if(!w.closed||!str(b.reason,300))throw fail('Justificativa obrigatória.');w.closed=false;detail=str(b.reason,300);break}
