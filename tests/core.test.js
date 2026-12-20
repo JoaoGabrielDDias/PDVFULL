@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {cents,weekOf,totals,countTotal,extract,DEN,samePDV} from '../lib/core.js';
+import test from 'node:test';import assert from 'node:assert/strict';import {cents,weekOf,totals,countTotal,extract,DEN,samePDV,combineReads} from '../lib/core.js';
 test('centavos exatos e entradas inválidas',()=>{assert.equal(cents('1.234,56'),123456);assert.equal(cents('0,01'),1);assert.throws(()=>cents('1.23'));assert.throws(()=>cents('-1'));});
 test('segunda a domingo',()=>{assert.equal(weekOf('2026-12-20'),'2026-12-14');assert.equal(weekOf('2026-12-21'),'2026-12-21');assert.throws(()=>weekOf('2026-02-30'))});
 test('soma diária e acumulado por PDV, incluindo cancelado',()=>{const r=[{date:'2026-12-14',time:'15:00',pdv:'1',amount:10000},{date:'2026-12-15',time:'15:00',pdv:'1',amount:20000},{date:'2026-12-15',time:'15:00',pdv:'2',amount:5000},{date:'2026-12-16',time:'15:00',pdv:'1',amount:90000,voided:true}];assert.equal(totals(r,'daily'),35000);assert.equal(totals(r,'progressive'),25000)});
@@ -18,4 +18,16 @@ assert.equal(extract('PDV 3\nPDV 4\nVALOR CALCULADO 0,00').pdvAmbiguous,true)
 assert.equal(extract('CAIXA 3\nVALOR CALCULADO 10,00').pdv,'')
 assert.equal(extract('PDV 3\nPDV 003\nVALOR CALCULADO 10,00').pdv,'3')
 assert(samePDV('003','3'))
+});
+test('anotação curta no papel, valores inteiros e rótulos separados',()=>{
+ for(const [s,amount,pdv] of [['CALCULADO 120\nPDV 7',12000,'7'],['calculada R$ 12,5\np.d.v. 003',1250,'003'],['C A L C U L A D O 180,50\nP D V 006',18050,'006'],['CALCU1AD0 12,00 PDV 008',1200,'008'],['CALCULADO\n150\nPDV\n004',15000,'004'],['CALCULADO 1 250,00\nPDV 004',125000,'004']]){const x=extract(s);assert.equal(x.amount,amount,s);assert.equal(x.pdv,pdv,s)}
+ assert.equal(extract('CALCULADO 120\nPDV 7').whole,true);
+ assert.equal(extract('CALCULADO\nTOTAL VENDAS 120,00\nPDV 7').amount,null);
+ assert.equal(extract('IMPOSTO CALCULADO R$ 100,00\nPDV 7').amount,null);
+});
+test('consenso não escolhe valor conflitante nem PDV conflitante',()=>{
+ const a=extract('CALCULADO 100,00\nPDV 003'),b=extract('CALCULADO 100,00\nPDV 3'),c=extract('CALCULADO 150,00\nPDV 004');
+ assert.equal(combineReads([a,b]).amount,10000);assert.equal(combineReads([a,b]).pdv,'003');
+ assert.equal(combineReads([a,c]).amount,null);assert.equal(combineReads([a,c]).pdv,'');
+ const x=combineReads([extract('CALCULADO 0\nPDV 5'),extract('')]);assert.equal(x.amount,0);assert(x.review.length>0);
 });

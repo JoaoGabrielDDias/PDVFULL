@@ -1,15 +1,16 @@
-import {DEN,money,cents,weekOf,addDays,totals,countTotal,extract,samePDV} from './core.js?v=1.1';
+import {DEN,money,cents,weekOf,addDays,totals,countTotal,extract,samePDV,combineReads,normalizeOCR} from './core.js?v=1.2';
+import {preprocessPixels} from './ocr-image.js?v=1.2';
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateLabel=s=>s.split('-').reverse().join('/');
-let week=weekOf(today()),state,session,page='dashboard',chart,counts=DEN.map(()=>0),photo='',ocrPhoto='',source='manual',label='',busy=false,scanGeneration=0,scanning=false,worker=null,installEvent,toastTimer;
+let week=weekOf(today()),state,session,page='dashboard',pageTrail=[],chart,counts=DEN.map(()=>0),photo='',ocrPhoto='',source='manual',label='',busy=false,scanGeneration=0,scanning=false,worker=null,installEvent,toastTimer;
 const actionNames={record:'Registro X',void:'Cancelamento',settings:'Configuração',count:'Conferência',close:'Fechamento',reopen:'Reabertura'};
 const fmtInput=n=>(n/100).toFixed(2).replace('.',',');
 const expected=()=>totals(state.records,state.mode)+state.adjustment;
 const active=()=>state.records.filter(r=>!r.voided);
 const toast=t=>{clearTimeout(toastTimer);$('toast').textContent=t;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,4500)};
 async function api(action,body,params={}){let query=new URLSearchParams({action,...params});const r=await fetch('/api/index?'+query,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin'});const d=await r.json();if(!r.ok){if(r.status===401&&action!=='login'&&action!=='me')showLogin();throw Error(d.error||'Erro na solicitação')}return d}
-function showLogin(){clearPhoto();$('login').hidden=false;$('app').hidden=true;session=null}
+function showLogin(){clearPhoto();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
 async function enter(s){session=s;$('login').hidden=true;$('app').hidden=false;$('identity').textContent=s.user+' · Loja '+s.store;$('store').textContent='LOJA '+s.store;$('demoBanner').hidden=!s.demo;await load(week)}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget);$('loginError').textContent='';try{await enter(await api('login',{user:f.get('user'),password:f.get('password')}))}catch(e){$('loginError').textContent=e.message;showLogin()}});
 async function logout(){try{await api('logout',{});showLogin();$('loginForm').reset()}catch(e){toast(e.message)}}
@@ -17,7 +18,9 @@ $('logout').onclick=$('mobileLogout').onclick=logout;
 function setTheme(dark){document.body.classList.toggle('dark',dark);localStorage.setItem('ft-theme',dark?'dark':'light');if(state)drawChart()}
 setTheme(localStorage.getItem('ft-theme')==='dark');$('theme').onclick=$('mobileTheme').onclick=()=>setTheme(!document.body.classList.contains('dark'));
 const pages={dashboard:'Visão geral',scanner:'Scanner de fechamento X',counter:'Conferência física',history:'Histórico e relatórios',audit:'Auditoria',settings:'Configurações'};
-function navigate(p){page=p;for(const key of Object.keys(pages))$(key).hidden=key!==p;$('pageTitle').textContent=pages[p];document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));if(p==='dashboard'&&state)drawChart();if(p==='history')history();window.scrollTo(0,0)}
+function navigate(p,remember=true){if(!pages[p])return;if(remember&&p!==page){pageTrail.push(page);if(pageTrail.length>30)pageTrail.shift()}page=p;for(const key of Object.keys(pages))$(key).hidden=key!==p;$('pageTitle').textContent=pages[p];$('returnBar').hidden=p==='dashboard';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));if(p==='dashboard'&&state)drawChart();if(p==='history'&&session)history();window.scrollTo(0,0)}
+$('backPage').onclick=()=>navigate(pageTrail.pop()||'dashboard',false);
+$('homePage').onclick=()=>{pageTrail=[];navigate('dashboard',false)};
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));
 async function load(w){if(busy)return;busy=true;try{const next=await api('state',undefined,{week:w});if(week!==w)clearPhoto();week=w;state=next;counts=state.counts?[...state.counts]:DEN.map(()=>0);$('countReason').value=state.countReason||'';$('recordDate').value=weekOf(today())===week?today():week;$('recordTime').value=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());refreshScanSummary();render();if(page==='history')history()}catch(e){toast(e.message);throw e}finally{busy=false}}
 async function mutate(action,body={}){if(busy)return false;busy=true;try{state=await api(action,{...body,week,version:state.version});counts=state.counts?[...state.counts]:DEN.map(()=>0);$('countReason').value=state.countReason||'';render();toast('Registro atualizado com sucesso.');return true}catch(e){toast(e.message);return false}finally{busy=false}}
@@ -52,12 +55,12 @@ function refreshScanSummary(){
   $('saveRecord').disabled=!!state?.closed||scanning;
 }
 function updateScanStatus(text,badge,kind=''){ $('ocrStatus').textContent=text;$('scanBadge').textContent=badge;$('scanBadge').className='pill '+kind; }
-function setScanning(v){scanning=v;$('progress').hidden=!v;$('scan').disabled=v||!photo;$('recordForm').querySelectorAll('input,button').forEach(el=>el.disabled=v||!!state?.closed);refreshScanSummary();}
+function setScanning(v){scanning=v;$('progress').hidden=!v;$('scan').disabled=v||!photo;$('rotateImage').disabled=v||!ocrPhoto;$('recordForm').querySelectorAll('input,button').forEach(el=>el.disabled=v||!!state?.closed);refreshScanSummary();}
 function resetInputs(){ $('pdv').value='';$('amount').value='';$('confirmRecord').checked=false;refreshScanSummary(); }
 function cancelOCR(){++scanGeneration;setScanning(false);if(worker){const prev=worker;worker=null;prev.terminate().catch(()=>{});}}
 async function choosePhoto(f){
   if(!f)return;
-  cancelOCR();const gen=scanGeneration;photo='';ocrPhoto='';source='manual';label='';resetInputs();$('preview').hidden=true;$('preview').removeAttribute('src');$('ocrDetails').hidden=true;$('ocrText').value='';$('scan').hidden=true;$('clearImage').hidden=false;setScanning(true);updateScanStatus('Preparando a foto…','Processando');
+  cancelOCR();const gen=scanGeneration;photo='';ocrPhoto='';source='manual';label='';resetInputs();$('preview').hidden=true;$('preview').removeAttribute('src');$('ocrDetails').hidden=true;$('ocrText').value='';$('scan').hidden=true;$('clearImage').hidden=false;$('rotateImage').hidden=true;$('readPasses').hidden=true;setScanning(true);updateScanStatus('Preparando a foto…','Processando');
   try{
     if(!f.type.startsWith('image/')||f.size>20*1024*1024)throw Error('Selecione imagem de até 20 MB.');
     const img=await createImageBitmap(f);let scale=Math.min(1,2400/Math.max(img.width,img.height)),c=document.createElement('canvas');
@@ -67,50 +70,78 @@ async function choosePhoto(f){
     while(data.length>175000&&q>.25){q-=.10;data=c.toDataURL('image/jpeg',q)}
     while(data.length>175000&&Math.min(c.width,c.height)>120){const t=document.createElement('canvas');t.width=Math.round(c.width*.8);t.height=Math.round(c.height*.8);t.getContext('2d').drawImage(c,0,0,t.width,t.height);c=t;data=c.toDataURL('image/jpeg',.6)}
     if(data.length>175000)throw Error('Foto muito grande; faça outra captura.');if(gen!==scanGeneration)return;
-    photo=data;ocrPhoto=hi;$('preview').src=hi;$('preview').hidden=false;$('clearImage').hidden=false;$('ocrHint').textContent='Aguarde a leitura automática.';await recognizePhoto(gen);
+    photo=data;ocrPhoto=hi;$('rotateImage').hidden=false;$('preview').src=hi;$('preview').hidden=false;$('clearImage').hidden=false;$('ocrHint').textContent='Aguarde a leitura automática.';await recognizePhoto(gen);
   }catch(e){if(gen!==scanGeneration)return;setScanning(false);$('ocrHint').textContent='Não foi possível ler a foto. Você pode informar os dados manualmente.';updateScanStatus(e.message,'Atenção','warn');}
 }
 $('camera').onchange=e=>choosePhoto(e.target.files[0]);$('upload').onchange=e=>choosePhoto(e.target.files[0]);
-function clearPhoto(){cancelOCR();photo='';ocrPhoto='';source='manual';label='';$('preview').hidden=true;$('preview').removeAttribute('src');$('scan').hidden=true;$('scan').disabled=true;$('clearImage').hidden=true;$('camera').value=$('upload').value='';$('ocrText').value='';$('ocrDetails').hidden=true;$('ocrHint').textContent='Você também pode preencher sem foto. Valor zero é aceito.';updateScanStatus('A leitura começa após escolher a imagem.','Aguardando foto');resetInputs()}
+function clearPhoto(){cancelOCR();photo='';ocrPhoto='';source='manual';label='';$('preview').hidden=true;$('preview').removeAttribute('src');$('scan').hidden=true;$('scan').disabled=true;$('clearImage').hidden=true;$('rotateImage').hidden=true;$('readPasses').hidden=true;$('camera').value=$('upload').value='';$('ocrText').value='';$('ocrDetails').hidden=true;$('ocrHint').textContent='Você também pode preencher sem foto. Valor zero é aceito.';updateScanStatus('A leitura começa após escolher a imagem.','Aguardando foto');resetInputs()}
 $('clearImage').onclick=clearPhoto;
-async function enhancedImage(uri){const i=new Image();i.src=uri;await i.decode();const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;const ctx=c.getContext('2d');ctx.filter='grayscale(1) contrast(1.65)';ctx.drawImage(i,0,0);return c.toDataURL('image/png');}
+
+async function enhancedImage(uri,mode){
+ const i=new Image();i.src=uri;await i.decode();const c=document.createElement('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;
+ const ctx=c.getContext('2d',{willReadFrequently:true});ctx.drawImage(i,0,0);const d=ctx.getImageData(0,0,c.width,c.height);d.data.set(preprocessPixels(d.data,c.width,c.height,mode));ctx.putImageData(d,0,0);return c.toDataURL('image/png');
+}
 function pdvConfidence(data,pdv){
-  if(!pdv)return null;
-  const matches=[];for(const b of data.blocks||[])for(const p of b.paragraphs||[])for(const l of p.lines||[]){
-    if(!/\bPDV\b/i.test(l.text))continue;
-    for(const w of l.words||[]){const digits=w.text.trim().match(/^\d{1,8}$/)?.[0];if(digits&&samePDV(digits,pdv))matches.push(w.confidence);}
+ if(!pdv)return null;const matches=[];
+ for(const b of data.blocks||[])for(const p of b.paragraphs||[])for(const l of p.lines||[]){
+   if(!/\bPDV\b/.test(normalizeOCR(l.text)))continue;
+   for(const w of l.words||[]){const digits=w.text.trim().match(/^\d{1,8}$/)?.[0];if(digits&&samePDV(digits,pdv)&&Number.isFinite(w.confidence))matches.push(w.confidence)}
+ }
+ return matches.length?Math.min(...matches):null;
+}
+function amountConfidence(data,amount){
+ if(amount===null)return null;const scores=[];
+ for(const b of data.blocks||[])for(const p of b.paragraphs||[]){const lines=p.lines||[];for(let i=0;i<lines.length;i++){
+   if(!/\bCALCULAD[OA]\b/.test(normalizeOCR(lines[i].text)))continue;
+   for(const l of [lines[i],lines[i+1]].filter(Boolean))for(const w of l.words||[]){if(!Number.isFinite(w.confidence))continue;
+      const token=w.text.replace(/^R\$\s*/,'').trim();if(!/^\d[\d.,]*$/.test(token))continue;
+      try{if(cents(/^\d+\.\d{2}$/.test(token)?token.replace('.',','):token)===amount)scores.push(w.confidence)}catch{}
+   }
+ }}
+ return scores.length?Math.min(...scores):null;
+}
+async function recognizePhoto(gen,deep=false){
+ let w,currentPass='Leitura original',passNo=1;setScanning(true);$('progress').value=0;$('readPasses').hidden=false;$('passLabel').textContent=currentPass;$('passCount').textContent='1 / 3';updateScanStatus('Preparando reconhecimento…','Processando');$('ocrHint').textContent='Aguarde a leitura automática.';
+ try{
+  if(!window.Tesseract)throw Error('Biblioteca OCR não carregada.');
+  w=await Tesseract.createWorker('por',1,{workerPath:'/vendor/worker.min.js',corePath:'/vendor',langPath:'/vendor',logger:m=>{if(gen!==scanGeneration)return;$('ocrStatus').textContent=m.status==='recognizing text'?currentPass+' · lendo texto…':'Preparando OCR…';$('progress').value=m.progress||0}});
+  if(gen!==scanGeneration)return;worker=w;
+  const reads=[],raw=[];
+  const run=async(uri,psm,title,n)=>{
+    if(gen!==scanGeneration)return false;currentPass=title;passNo=n;$('passLabel').textContent=title;$('passCount').textContent=n+' / 3';$('progress').value=0;
+    await w.setParameters({tessedit_pageseg_mode:String(psm),preserve_interword_spaces:'1'});
+    const {data}=await w.recognize(uri,{},{text:true,blocks:true});if(gen!==scanGeneration)return false;
+    const extracted=extract(data.text);reads.push({extracted,pdvConf:pdvConfidence(data,extracted.pdv),amountConf:amountConfidence(data,extracted.amount),confidence:data.confidence});raw.push('--- '+title.toUpperCase()+' ---\n'+data.text);return true;
+  };
+  if(!await run(ocrPhoto,3,'Imagem original',1))return;
+  // Verificação adicional sempre: papel desbotado pode produzir uma leitura incorreta convincente.
+  try{const contrast=await enhancedImage(ocrPhoto,'contrast');if(!await run(contrast,6,'Contraste reforçado',2))return;}catch(e){if(gen!==scanGeneration)return}
+  let x=combineReads(reads);
+  const weak=reads.some(r=>(r.pdvConf!==null&&r.pdvConf<70)||(r.amountConf!==null&&r.amountConf<70)||r.confidence<65);
+  if(deep||x.amount===null||!x.pdv||weak||reads.length<2||x.review.length){
+    try{const adaptive=await enhancedImage(ocrPhoto,'adaptive');if(!await run(adaptive,11,'Leitura de traços e sombras',3))return;}catch(e){if(gen!==scanGeneration)return}
+    x=combineReads(reads);
   }
-  return matches.length?Math.min(...matches):null;
+  if(gen!==scanGeneration)return;
+  // Uma leitura de baixa confiança isolada não deve aparecer como se fosse confirmada.
+  const matchingPDV=reads.filter(r=>r.extracted.pdv&&samePDV(r.extracted.pdv,x.pdv));
+  const matchingAmount=reads.filter(r=>r.extracted.amount!==null&&r.extracted.amount===x.amount);
+  if(x.pdv&&matchingPDV.length===1&&matchingPDV[0].pdvConf!==null&&matchingPDV[0].pdvConf<60){x.pdv='';x.pdvUncertain=true}
+  if(x.amount!==null&&matchingAmount.length===1&&matchingAmount[0].amountConf!==null&&matchingAmount[0].amountConf<60){x.amount=null;x.amountUncertain=true}
+  $('ocrText').value=raw.join('\n\n');$('ocrDetails').hidden=false;source='ocr';label=x.label;
+  $('amount').value=x.amount===null?'':fmtInput(x.amount);$('pdv').value=x.pdv||'';
+  if(x.date)$('recordDate').value=x.date;if(x.time)$('recordTime').value=x.time;$('confirmRecord').checked=false;
+  $('passLabel').textContent='Leituras concluídas';$('passCount').textContent=reads.length+' executadas';
+  const problems=[];if(x.amount===null)problems.push(x.ambiguous?'Valores diferentes entre as leituras.':x.amountUncertain?'Valor com baixa confiança.':'Valor calculado não localizado.');if(!x.pdv)problems.push(x.pdvAmbiguous?'PDVs diferentes entre as leituras.':x.pdvUncertain?'PDV com baixa confiança.':'PDV não localizado.');
+  if(problems.length){$('ocrHint').textContent=problems.join(' ')+' Preencha ou corrija manualmente. O texto reconhecido está disponível.';updateScanStatus('Leitura parcial. Confira os campos.','Revisar','warn')}
+  else if(x.review.length){$('ocrHint').textContent=x.review.join(' ')+' Confira antes de salvar.';updateScanStatus('Leitura disponível, confira no papel.',x.amount===0?'Valor zerado · revisar':'Revisar','warn')}
+  else if(x.amount===0){$('ocrHint').textContent='Valor calculado zerado (R$ 0,00). Confirme para registrar o PDV sem movimentação.';updateScanStatus('PDV e valor zero identificados.','Valor zerado')}
+  else{$('ocrHint').textContent=x.label+' identificado. Confira os dados antes de salvar.';updateScanStatus('Leitura concluída automaticamente.','Reconhecido')}
+ }catch(e){if(gen===scanGeneration){$('ocrHint').textContent='OCR indisponível. Informe PDV e valor manualmente.';updateScanStatus('Falha na leitura. Tente reprocessar ou digitar.','Revisar','warn')}}
+ finally{if(w&&worker===w)worker=null;if(w)try{await w.terminate()}catch{}if(gen===scanGeneration){setScanning(false);$('scan').hidden=!photo;$('scan').disabled=!photo;$('rotateImage').hidden=!photo;refreshScanSummary();if(page==='scanner'&&matchMedia('(max-width: 760px)').matches)requestAnimationFrame(()=>document.querySelector('.validation').scrollIntoView({behavior:'smooth',block:'start'}));}}
 }
-async function recognizePhoto(gen){
-  let w;setScanning(true);$('progress').value=0;updateScanStatus('Preparando reconhecimento…','Processando');$('ocrHint').textContent='Aguarde a leitura automática.';
-  try{
-    if(!window.Tesseract)throw Error('Biblioteca OCR não carregada.');
-    w=await Tesseract.createWorker('por',1,{workerPath:'/vendor/worker.min.js',corePath:'/vendor',langPath:'/vendor',logger:m=>{if(gen!==scanGeneration)return;$('ocrStatus').textContent=m.status==='recognizing text'?'Lendo PDV e valor calculado…':'Preparando OCR…';$('progress').value=m.progress||0}});
-    if(gen!==scanGeneration)return;worker=w;
-    let r=await w.recognize(ocrPhoto,{},{text:true,blocks:true});if(gen!==scanGeneration)return;let raw=r.data.text,x=extract(raw);let conf=pdvConfidence(r.data,x.pdv);
-    if((x.amount===null&&!x.ambiguous)||(!x.pdv&&!x.pdvAmbiguous)||(conf!==null&&conf<70)){
-      updateScanStatus('Melhorando contraste para uma segunda leitura…','Processando');
-      try{await w.setParameters({tessedit_pageseg_mode:'6'});const second=await w.recognize(await enhancedImage(ocrPhoto),{},{text:true,blocks:true});if(gen!==scanGeneration)return;const y=extract(second.data.text);
-        if(!x.ambiguous){if(y.ambiguous||(x.amount!==null&&y.amount!==null&&x.amount!==y.amount)){x.amount=null;x.ambiguous=true}else if(x.amount===null&&y.amount!==null){x.amount=y.amount;x.label=y.label}}
-        if(!x.pdvAmbiguous){if(y.pdvAmbiguous||(x.pdv&&y.pdv&&!samePDV(x.pdv,y.pdv))){x.pdv='';x.pdvAmbiguous=true}else if(!x.pdv&&y.pdv)x.pdv=y.pdv}
-        const nextConf=pdvConfidence(second.data,y.pdv);if(x.pdv&&y.pdv&&samePDV(x.pdv,y.pdv)&&nextConf!==null)conf=Math.max(conf??0,nextConf);raw+='\n\n--- SEGUNDA LEITURA ---\n'+second.data.text;
-      }catch(e){if(gen!==scanGeneration)return;}
-    }
-    if(gen!==scanGeneration)return;if(x.pdv&&conf!==null&&conf<70){x.pdv='';x.pdvUncertain=true;}
-    $('ocrText').value=raw;$('ocrDetails').hidden=false;source='ocr';label=x.label;
-    $('amount').value=x.amount===null?'':fmtInput(x.amount);$('pdv').value=x.pdv||'';
-    // Somente se o documento trouxer data/hora reconhecíveis; caso contrário usar data/hora do registro.
-    if(x.date)$('recordDate').value=x.date;if(x.time)$('recordTime').value=x.time;
-    $('confirmRecord').checked=false;
-    const problems=[];if(x.amount===null)problems.push(x.ambiguous?'Valores calculados conflitantes.':'Valor calculado não localizado.');if(!x.pdv)problems.push(x.pdvAmbiguous?'Mais de um PDV encontrado.':x.pdvUncertain?'PDV com baixa confiança.':'PDV não localizado.');
-    if(problems.length){$('ocrHint').textContent=problems.join(' ')+' Preencha ou corrija manualmente.';updateScanStatus('Leitura parcial. Confira os campos.','Revisar','warn')}
-    else if(x.amount===0){$('ocrHint').textContent='Valor calculado zerado (R$ 0,00). Confirme para registrar o PDV sem movimentação.';updateScanStatus('PDV e valor zero identificados.','Valor zerado')}
-    else{$('ocrHint').textContent=x.label+' identificado. Confira os dados antes de salvar.';updateScanStatus('Leitura concluída automaticamente.','Reconhecido')}
-  }catch(e){if(gen===scanGeneration){$('ocrHint').textContent='OCR indisponível. Informe PDV e valor manualmente.';updateScanStatus('Falha na leitura. Tente reprocessar ou digitar.','Revisar','warn')}}
-  finally{if(w&&worker===w)worker=null;if(w)try{await w.terminate()}catch{}if(gen===scanGeneration){setScanning(false);$('scan').hidden=!photo;$('scan').disabled=!photo;refreshScanSummary();if(page==='scanner'&&matchMedia('(max-width: 760px)').matches)requestAnimationFrame(()=>document.querySelector('.validation').scrollIntoView({behavior:'smooth',block:'start'}));}}
-}
-$('scan').onclick=()=>{if(!photo||scanning)return;resetInputs();recognizePhoto(++scanGeneration)};
+$('scan').onclick=()=>{if(!photo||scanning)return;resetInputs();recognizePhoto(++scanGeneration,true)};
+$('rotateImage').onclick=async()=>{if(!ocrPhoto||scanning)return;const gen=++scanGeneration;setScanning(true);try{const i=new Image();i.src=ocrPhoto;await i.decode();const c=document.createElement('canvas');c.width=i.naturalHeight;c.height=i.naturalWidth;const ctx=c.getContext('2d');ctx.translate(c.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(i,0,0);if(gen!==scanGeneration)return;ocrPhoto=c.toDataURL('image/png');$('preview').src=ocrPhoto;resetInputs();await recognizePhoto(gen,true)}catch(e){if(gen===scanGeneration){setScanning(false);toast('Não foi possível girar a foto.')}}};
 for(const id of ['pdv','amount','recordDate','recordTime'])$(id).addEventListener('input',()=>{$('confirmRecord').checked=false;refreshScanSummary()});
 $('recordForm').onsubmit=async e=>{e.preventDefault();if(scanning||busy||state.closed)return;try{const date=$('recordDate').value,time=$('recordTime').value,pdv=$('pdv').value,amount=cents($('amount').value);if(weekOf(date)!==week)throw Error('A data pertence a outra semana. Ajuste a data ou selecione a semana correspondente.');const repeated=active().some(r=>r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);if(repeated&&!confirm('Este PDV já possui o mesmo valor nesta data. É realmente um novo fechamento?'))return;const ok=await mutate('record',{date,time,pdv,amount,image:photo,source,label,allowRepeat:repeated});if(ok){clearPhoto();$('recordTime').value=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());refreshScanSummary()}}catch(e){toast(e.message)}};
 async function history(){try{const a=await api('history');$('historyList').innerHTML=a.length?a.map(w=>`<div class="item"><div><strong>${dateLabel(w.week)} – ${dateLabel(addDays(w.week,6))}</strong><small>${w.records} registros · ${w.closed?'Encerrada':'Em aberto'} · X: ${money(w.expected)}</small><small>Físico: ${w.physical===null?'—':money(w.physical)} · Diferença: ${w.physical===null?'—':money(w.physical-w.expected)}</small></div><button data-week="${w.week}">Abrir</button></div>`).join(''):'<div class="empty">Nenhuma semana registrada.</div>'}catch(e){toast(e.message)}}
