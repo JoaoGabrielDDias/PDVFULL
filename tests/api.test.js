@@ -19,7 +19,7 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  assert.equal((await change('edit',{...r,id,amount:15000,reason:'Correção'})).status,200);assert.equal(s.movement,35000);assert.equal(s.expected,85000);
  assert.equal((await req('record',{...r,start:a,end:b,version:0})).status,409);
  assert.equal((await change('count',{counts:Array(13).fill(0)})).status,400);
- const counts=Array(13).fill(0);counts[0]=4;counts[2]=1;assert.equal((await change('count',{counts})).status,200);assert.equal((await change('close',{})).status,200);
+ const counts=Array(13).fill(0);counts[0]=4;counts[2]=1;assert.equal((await change('count',{counts})).status,200);assert.equal((await change('close',{})).status,400);const fc=Array(13).fill(0);fc[0]=2;fc[1]=1;assert.equal((await change('fund_count',{counts:fc})).status,200);assert.equal(s.counts,null);counts[0]=3;counts[1]=2;counts[2]=1;assert.equal((await change('count',{counts})).status,200);assert.equal(s.movementPhysical,35000);assert.equal(s.fundPhysical,50000);assert.equal(s.movementDiff,0);assert.equal((await change('close',{})).status,200);
  assert.equal((await change('fund',{fund:60000})).status,200);assert.equal(s.fund,50000);assert.equal(s.storeFund,60000);assert.equal(s.expected,85000);
  const next=(await req('state',undefined,'&start=2026-12-14&end=2026-12-20')).data;assert.equal(next.fund,60000);assert.equal((await req('record',{...r,date:'2026-12-19',start:'2026-12-14',end:'2026-12-20',version:next.version})).status,409);
  assert.equal((await change('reopen',{reason:'Revisão'})).status,200);assert.equal(s.fund,60000);assert.equal(s.counts,null);
