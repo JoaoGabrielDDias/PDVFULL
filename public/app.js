@@ -1,5 +1,5 @@
-import {DEN,money,cents,weekOf,addDays,totals,countTotal,extract,samePDV,combineReads,normalizeOCR} from './core.js?v=1.2';
-import {preprocessPixels} from './ocr-image.js?v=1.2';
+import {DEN,money,cents,weekOf,addDays,totals,countTotal,extract,samePDV,combineReads,normalizeOCR,extractOCRData,validDate,receiptTargets} from './core.js?v=1.3';
+import {preprocessPixels} from './ocr-image.js?v=1.3';
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateLabel=s=>s.split('-').reverse().join('/');
@@ -22,7 +22,7 @@ function navigate(p,remember=true){if(!pages[p])return;if(remember&&p!==page){pa
 $('backPage').onclick=()=>navigate(pageTrail.pop()||'dashboard',false);
 $('homePage').onclick=()=>{pageTrail=[];navigate('dashboard',false)};
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));
-async function load(w){if(busy)return;busy=true;try{const next=await api('state',undefined,{week:w});if(week!==w)clearPhoto();week=w;state=next;counts=state.counts?[...state.counts]:DEN.map(()=>0);$('countReason').value=state.countReason||'';$('recordDate').value=weekOf(today())===week?today():week;$('recordTime').value=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());refreshScanSummary();render();if(page==='history')history()}catch(e){toast(e.message);throw e}finally{busy=false}}
+async function load(w,{preserveScan=false}={}){if(busy)return;busy=true;try{const next=await api('state',undefined,{week:w});if(week!==w&&!preserveScan)clearPhoto();week=w;state=next;counts=state.counts?[...state.counts]:DEN.map(()=>0);$('countReason').value=state.countReason||'';if(!preserveScan){$('recordDate').value=weekOf(today())===week?today():week;$('recordTime').value=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());}else $('confirmRecord').checked=false;refreshScanSummary();render();if(page==='history')history()}catch(e){toast(e.message);throw e}finally{busy=false}}
 async function mutate(action,body={}){if(busy)return false;busy=true;try{state=await api(action,{...body,week,version:state.version});counts=state.counts?[...state.counts]:DEN.map(()=>0);$('countReason').value=state.countReason||'';render();toast('Registro atualizado com sucesso.');return true}catch(e){toast(e.message);return false}finally{busy=false}}
 function changeWeek(w){load(w).catch(()=>{})}
 $('prevWeek').onclick=()=>changeWeek(addDays(week,-7));$('nextWeek').onclick=()=>changeWeek(addDays(week,7));$('weekDate').onchange=e=>{if(e.target.value)changeWeek(weekOf(e.target.value))};
@@ -52,8 +52,14 @@ function refreshScanSummary(){
   $('ocrPDV').textContent=$('pdv').value?'PDV '+$('pdv').value:'PDV não informado';
   $('ocrResult').classList.toggle('zero',value===0);$('ocrResult').classList.toggle('resolved',value!==null);
   $('recordDateSummary').textContent=$('recordDate').value&&$('recordTime').value?dateLabel($('recordDate').value)+' · '+$('recordTime').value:'Data e horário do registro';
-  $('saveRecord').disabled=!!state?.closed||scanning;
+  const date=$('recordDate').value,otherWeek=validDate(date)&&weekOf(date)!==week;
+  $('scanWeek').hidden=!otherWeek;
+  $('scanWeek').disabled=scanning;
+  $('scanWeek').textContent=otherWeek?'Abrir semana de '+dateLabel(weekOf(date)):'';
+  $('saveRecord').disabled=!!state?.closed||scanning||otherWeek;
+  $('ocrField').textContent=label==='DINHEIRO CALCULADO'?'DINHEIRO CALCULADO':'VALOR CALCULADO';
 }
+$('scanWeek').onclick=()=>{const d=$('recordDate').value;if(validDate(d))load(weekOf(d),{preserveScan:true}).catch(()=>{})};
 function updateScanStatus(text,badge,kind=''){ $('ocrStatus').textContent=text;$('scanBadge').textContent=badge;$('scanBadge').className='pill '+kind; }
 function setScanning(v){scanning=v;$('progress').hidden=!v;$('scan').disabled=v||!photo;$('rotateImage').disabled=v||!ocrPhoto;$('recordForm').querySelectorAll('input,button').forEach(el=>el.disabled=v||!!state?.closed);refreshScanSummary();}
 function resetInputs(){ $('pdv').value='';$('amount').value='';$('confirmRecord').checked=false;refreshScanSummary(); }
@@ -89,16 +95,23 @@ function pdvConfidence(data,pdv){
  }
  return matches.length?Math.min(...matches):null;
 }
-function amountConfidence(data,amount){
+function amountConfidence(data,amount,receipt){
  if(amount===null)return null;const scores=[];
  for(const b of data.blocks||[])for(const p of b.paragraphs||[]){const lines=p.lines||[];for(let i=0;i<lines.length;i++){
-   if(!/\bCALCULAD[OA]\b/.test(normalizeOCR(lines[i].text)))continue;
-   for(const l of [lines[i],lines[i+1]].filter(Boolean))for(const w of l.words||[]){if(!Number.isFinite(w.confidence))continue;
+   if(receipt?!/\bDINHEIRO\s+CALCULAD[OA]\b/.test(normalizeOCR(lines[i].text)):!/\bCALCULAD[OA]\b/.test(normalizeOCR(lines[i].text)))continue;
+   for(const l of (receipt?[lines[i]]:[lines[i],lines[i+1]]).filter(Boolean))for(const w of l.words||[]){if(!Number.isFinite(w.confidence))continue;
       const token=w.text.replace(/^R\$\s*/,'').trim();if(!/^\d[\d.,]*$/.test(token))continue;
       try{if(cents(/^\d+\.\d{2}$/.test(token)?token.replace('.',','):token)===amount)scores.push(w.confidence)}catch{}
    }
  }}
  return scores.length?Math.min(...scores):null;
+}
+async function zoomTarget(uri,bbox){
+ const i=new Image();i.src=uri;await i.decode();const h=bbox.y1-bbox.y0,pad=Math.max(2,Math.round(h*.17));
+ const x=Math.max(0,bbox.x0-pad),y=Math.max(0,bbox.y0-pad),w=Math.min(i.naturalWidth-x,bbox.x1-bbox.x0+2*pad),hh=Math.min(i.naturalHeight-y,h+2*pad);
+ if(w<5||hh<5)throw Error('Recorte insuficiente');
+ const scale=Math.max(1,Math.min(4,80/hh));const c=document.createElement('canvas');c.width=Math.ceil(w*scale)+24;c.height=Math.ceil(hh*scale)+24;
+ const ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(i,x,y,w,hh,12,12,w*scale,hh*scale);const d=ctx.getImageData(0,0,c.width,c.height);d.data.set(preprocessPixels(d.data,c.width,c.height,'contrast'));ctx.putImageData(d,0,0);return c.toDataURL('image/png');
 }
 async function recognizePhoto(gen,deep=false){
  let w,currentPass='Leitura original',passNo=1;setScanning(true);$('progress').value=0;$('readPasses').hidden=false;$('passLabel').textContent=currentPass;$('passCount').textContent='1 / 3';updateScanStatus('Preparando reconhecimento…','Processando');$('ocrHint').textContent='Aguarde a leitura automática.';
@@ -106,14 +119,14 @@ async function recognizePhoto(gen,deep=false){
   if(!window.Tesseract)throw Error('Biblioteca OCR não carregada.');
   w=await Tesseract.createWorker('por',1,{workerPath:'/vendor/worker.min.js',corePath:'/vendor',langPath:'/vendor',logger:m=>{if(gen!==scanGeneration)return;$('ocrStatus').textContent=m.status==='recognizing text'?currentPass+' · lendo texto…':'Preparando OCR…';$('progress').value=m.progress||0}});
   if(gen!==scanGeneration)return;worker=w;
-  const reads=[],raw=[];
+  const reads=[],raw=[];let targets={};
   const run=async(uri,psm,title,n)=>{
     if(gen!==scanGeneration)return false;currentPass=title;passNo=n;$('passLabel').textContent=title;$('passCount').textContent=n+' / 3';$('progress').value=0;
     await w.setParameters({tessedit_pageseg_mode:String(psm),preserve_interword_spaces:'1'});
     const {data}=await w.recognize(uri,{},{text:true,blocks:true});if(gen!==scanGeneration)return false;
-    const extracted=extract(data.text);reads.push({extracted,pdvConf:pdvConfidence(data,extracted.pdv),amountConf:amountConfidence(data,extracted.amount),confidence:data.confidence});raw.push('--- '+title.toUpperCase()+' ---\n'+data.text);return true;
+    const extracted=extractOCRData(data);if(extracted.receipt){const found=receiptTargets(data.blocks);if(n===1)targets=found;else{if(!targets.amount&&found.amount)targets.amount=found.amount;if(found.pdv)targets.pdv=found.pdv}}reads.push({extracted,pdvConf:pdvConfidence(data,extracted.pdv),amountConf:amountConfidence(data,extracted.amount,extracted.receipt),confidence:data.confidence});raw.push('--- '+title.toUpperCase()+' ---\n'+data.text);return true;
   };
-  if(!await run(ocrPhoto,3,'Imagem original',1))return;
+  if(!await run(ocrPhoto,6,'Imagem original',1))return;
   // Verificação adicional sempre: papel desbotado pode produzir uma leitura incorreta convincente.
   try{const contrast=await enhancedImage(ocrPhoto,'contrast');if(!await run(contrast,6,'Contraste reforçado',2))return;}catch(e){if(gen!==scanGeneration)return}
   let x=combineReads(reads);
@@ -122,17 +135,36 @@ async function recognizePhoto(gen,deep=false){
     try{const adaptive=await enhancedImage(ocrPhoto,'adaptive');if(!await run(adaptive,11,'Leitura de traços e sombras',3))return;}catch(e){if(gen!==scanGeneration)return}
     x=combineReads(reads);
   }
+  // Releitura dos números em ampliação, com alfabeto limitado a dígitos.
+  // Não substitui um conflito por uma suposição: a confirmação continua obrigatória.
+  if(x.receipt&&Object.keys(targets).length){
+    currentPass='Ampliação dos campos';$('passLabel').textContent=currentPass;$('passCount').textContent='Verificação extra';
+    try{
+      const extra={...extract(''),receipt:true,cashFound:false};let amountConf=null,pdvConf=null;
+      for(const field of ['amount','pdv']){
+        if(!targets[field]||gen!==scanGeneration)continue;
+        const uri=await zoomTarget(ocrPhoto,targets[field]);
+        await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:field==='amount'?'0123456789,.':'0123456789'});
+        const {data}=await w.recognize(uri);const token=data.text.trim();
+        if(data.confidence<65)continue;
+        if(field==='amount'&&/^\d[\d.,]*[,\.]\d{2}$/.test(token)){
+          const v=extract('DINHEIRO CALCULADO '+token);if(v.amount!==null){extra.amount=v.amount;extra.label=v.label;extra.cashFound=true;amountConf=data.confidence}
+        }else if(field==='pdv'&&/^\d{1,8}$/.test(token)){extra.pdv=token;pdvConf=data.confidence}
+      }
+      if(extra.amount!==null||extra.pdv){reads.push({extracted:extra,amountConf,pdvConf,confidence:100});raw.push('--- AMPLIAÇÃO DOS CAMPOS ---\n'+ (extra.amount!==null?'DINHEIRO CALCULADO '+fmtInput(extra.amount)+'\n':'')+(extra.pdv?'PDV '+extra.pdv:''));x=combineReads(reads)}
+    }catch(e){if(gen!==scanGeneration)return}
+  }
   if(gen!==scanGeneration)return;
   // Uma leitura de baixa confiança isolada não deve aparecer como se fosse confirmada.
   const matchingPDV=reads.filter(r=>r.extracted.pdv&&samePDV(r.extracted.pdv,x.pdv));
-  const matchingAmount=reads.filter(r=>r.extracted.amount!==null&&r.extracted.amount===x.amount);
+  const matchingAmount=reads.filter(r=>r.extracted.amount!==null&&r.extracted.amount===x.amount&&(!x.receipt||r.extracted.cashFound));
   if(x.pdv&&matchingPDV.length===1&&matchingPDV[0].pdvConf!==null&&matchingPDV[0].pdvConf<60){x.pdv='';x.pdvUncertain=true}
   if(x.amount!==null&&matchingAmount.length===1&&matchingAmount[0].amountConf!==null&&matchingAmount[0].amountConf<60){x.amount=null;x.amountUncertain=true}
-  $('ocrText').value=raw.join('\n\n');$('ocrDetails').hidden=false;source='ocr';label=x.label;
+  $('ocrText').value=raw.join('\n\n');$('ocrDetails').hidden=false;source='ocr';label=x.receipt?'DINHEIRO CALCULADO':x.label;
   $('amount').value=x.amount===null?'':fmtInput(x.amount);$('pdv').value=x.pdv||'';
   if(x.date)$('recordDate').value=x.date;if(x.time)$('recordTime').value=x.time;$('confirmRecord').checked=false;
   $('passLabel').textContent='Leituras concluídas';$('passCount').textContent=reads.length+' executadas';
-  const problems=[];if(x.amount===null)problems.push(x.ambiguous?'Valores diferentes entre as leituras.':x.amountUncertain?'Valor com baixa confiança.':'Valor calculado não localizado.');if(!x.pdv)problems.push(x.pdvAmbiguous?'PDVs diferentes entre as leituras.':x.pdvUncertain?'PDV com baixa confiança.':'PDV não localizado.');
+  const problems=[];if(x.amount===null)problems.push(x.ambiguous?'Valores diferentes entre as leituras'+(x.candidates?.length?' ('+x.candidates.map(money).join(' / ')+')':'')+'.':x.amountUncertain?'Valor com baixa confiança.':x.receipt?'DINHEIRO CALCULADO não localizado; outros valores foram ignorados.':'Valor calculado não localizado.');if(!x.pdv)problems.push(x.pdvAmbiguous?'PDVs diferentes entre as leituras.':x.pdvUncertain?'PDV com baixa confiança.':'PDV não localizado.');
   if(problems.length){$('ocrHint').textContent=problems.join(' ')+' Preencha ou corrija manualmente. O texto reconhecido está disponível.';updateScanStatus('Leitura parcial. Confira os campos.','Revisar','warn')}
   else if(x.review.length){$('ocrHint').textContent=x.review.join(' ')+' Confira antes de salvar.';updateScanStatus('Leitura disponível, confira no papel.',x.amount===0?'Valor zerado · revisar':'Revisar','warn')}
   else if(x.amount===0){$('ocrHint').textContent='Valor calculado zerado (R$ 0,00). Confirme para registrar o PDV sem movimentação.';updateScanStatus('PDV e valor zero identificados.','Valor zerado')}
@@ -143,7 +175,7 @@ async function recognizePhoto(gen,deep=false){
 $('scan').onclick=()=>{if(!photo||scanning)return;resetInputs();recognizePhoto(++scanGeneration,true)};
 $('rotateImage').onclick=async()=>{if(!ocrPhoto||scanning)return;const gen=++scanGeneration;setScanning(true);try{const i=new Image();i.src=ocrPhoto;await i.decode();const c=document.createElement('canvas');c.width=i.naturalHeight;c.height=i.naturalWidth;const ctx=c.getContext('2d');ctx.translate(c.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(i,0,0);if(gen!==scanGeneration)return;ocrPhoto=c.toDataURL('image/png');$('preview').src=ocrPhoto;resetInputs();await recognizePhoto(gen,true)}catch(e){if(gen===scanGeneration){setScanning(false);toast('Não foi possível girar a foto.')}}};
 for(const id of ['pdv','amount','recordDate','recordTime'])$(id).addEventListener('input',()=>{$('confirmRecord').checked=false;refreshScanSummary()});
-$('recordForm').onsubmit=async e=>{e.preventDefault();if(scanning||busy||state.closed)return;try{const date=$('recordDate').value,time=$('recordTime').value,pdv=$('pdv').value,amount=cents($('amount').value);if(weekOf(date)!==week)throw Error('A data pertence a outra semana. Ajuste a data ou selecione a semana correspondente.');const repeated=active().some(r=>r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);if(repeated&&!confirm('Este PDV já possui o mesmo valor nesta data. É realmente um novo fechamento?'))return;const ok=await mutate('record',{date,time,pdv,amount,image:photo,source,label,allowRepeat:repeated});if(ok){clearPhoto();$('recordTime').value=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());refreshScanSummary()}}catch(e){toast(e.message)}};
+$('recordForm').onsubmit=async e=>{e.preventDefault();if(scanning||busy||state.closed)return;try{const date=$('recordDate').value,time=$('recordTime').value,pdv=$('pdv').value,amount=cents($('amount').value);if(weekOf(date)!==week)throw Error('A data pertence a outra semana. Ajuste a data ou selecione a semana correspondente.');const repeated=active().some(r=>r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);if(repeated&&!confirm('Este PDV já possui o mesmo valor nesta data. É realmente um novo fechamento?'))return;const ok=await mutate('record',{date,time,pdv,amount,image:photo,source,label,allowRepeat:repeated});if(ok){clearPhoto();updateScanStatus('Fechamento salvo. Capture o próximo comprovante.','Pronto para o próximo');$('scanZone').scrollIntoView({behavior:'smooth',block:'center'});$('recordTime').value=new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());refreshScanSummary()}}catch(e){toast(e.message)}};
 async function history(){try{const a=await api('history');$('historyList').innerHTML=a.length?a.map(w=>`<div class="item"><div><strong>${dateLabel(w.week)} – ${dateLabel(addDays(w.week,6))}</strong><small>${w.records} registros · ${w.closed?'Encerrada':'Em aberto'} · X: ${money(w.expected)}</small><small>Físico: ${w.physical===null?'—':money(w.physical)} · Diferença: ${w.physical===null?'—':money(w.physical-w.expected)}</small></div><button data-week="${w.week}">Abrir</button></div>`).join(''):'<div class="empty">Nenhuma semana registrada.</div>'}catch(e){toast(e.message)}}
 $('refreshHistory').onclick=history;
 function exportRows(){return [['Fundo de Troco 360','Loja '+session.store],['Semana',week,addDays(week,6)],['Modalidade',state.mode],['Status',state.closed?'Encerrada':'Em aberto'],['X',totals(state.records,state.mode)/100],['Ajuste',state.adjustment/100],['Esperado',expected()/100],['Físico',state.counts?countTotal(state.counts)/100:'Não conferido'],['Diferença',state.counts?(countTotal(state.counts)-expected())/100:'—'],['Justificativa',state.countReason||'']]}
