@@ -59,3 +59,21 @@ test('fundo permanente mantém contagem, meta histórica e histórico entre cicl
  assert.equal(fundHistory(l).length,2);assert.equal(fundHistory(l)[0].target,50000);assert.equal(fundHistory(l)[1].physical,48000);
  assert.equal(Object.keys(l.periods).length,0);
 });
+
+test('lote de X é atômico, respeita duplicidade, auditoria, versão e ciclos encerrados',()=>{
+ const l=fromWeeks('demo',[]),a='2025-06-01',b='2025-06-07',r={pdv:'101',date:a,time:'13:00',amount:10000};
+ const batch=(entries,version=l.version)=>updateLedger(l,a,b,'record_batch',{entries,version},'demo');
+ const before=structuredClone(l);
+ assert.throws(()=>batch([r,{...r,pdv:'0101'}]),/mesma data e hora/);assert.deepEqual(l,before);
+ assert.throws(()=>batch([r,{...r,pdv:'102',amount:-1}]),/Preencha/);assert.deepEqual(l,before);
+ batch([r,{...r,pdv:'102',amount:0}]);assert.equal(l.records.length,2);assert.equal(view(l,a,b).movement,10000);
+ assert.equal(l.audit.filter(a=>a.action==='record').length,2);
+ assert.throws(()=>batch([{...r,pdv:'103'}],0),/desatualizados/i);
+ const counts=Array(13).fill(0);counts[1]=1;
+ updateLedger(l,a,b,'movement_count',{counts,version:l.version},'demo');
+ batch([{...r,pdv:'103',amount:500}]);assert.equal(view(l,a,b).movementCounts,null);
+ updateLedger(l,a,b,'movement_count',{counts,reason:'Teste',version:l.version},'demo');
+ updateLedger(l,a,b,'close',{version:l.version},'demo');
+ assert.throws(()=>batch([{...r,pdv:'104'}]),/encerrado/);
+ assert.equal(view(l,a,b).fund,48000);
+});

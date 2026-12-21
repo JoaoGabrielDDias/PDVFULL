@@ -5,7 +5,7 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  const url='http://127.0.0.1:'+server.address().port+'/api/index';let cookie='';
  const req=async(action,body,query='')=>{const r=await fetch(url+'?action='+action+query,{method:body===undefined?'GET':'POST',headers:{cookie,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')}};
  try{
- assert.equal((await req('me')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
+ assert.equal((await req('me')).status,401);assert.equal((await req('backup')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
  const a='2026-12-06',b='2026-12-19',q='&start='+a+'&end='+b;
  let s=(await req('state',undefined,q)).data;assert.equal(s.fund,48000);assert.equal(s.movement,0);assert.equal(s.expected,0);
  const change=async(action,data)=>{const r=await req(action,{...data,start:a,end:b,version:s.version});if(r.status===200)s=r.data;return r};
@@ -34,6 +34,10 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  assert.equal((await change('void',{id,reason:'Erro'})).status,200);assert.equal(s.movement,20000);
  assert.equal((await change('record',{...r,date:'2026-12-19',pdv:'006',amount:0})).status,200);
  assert.equal((await change('record',{...r,date:'2026-12-20'})).status,400);
+ const failBatch=await change('record_batch',{entries:[{...r,pdv:'099',time:'11:00'},{...r,pdv:'099',time:'11:00'}]});assert.equal(failBatch.status,409);
+ assert.equal((await req('state',undefined,q)).data.records.some(r=>r.pdv==='099'),false);
+ assert.equal((await change('record_batch',{entries:[{...r,pdv:'099',time:'11:00'},{...r,pdv:'098',time:'11:00',amount:0}]})).status,200);
+ const backup=await req('backup');assert.equal(backup.status,200);assert.equal(backup.data.ledger.version,s.version);assert.equal(backup.data.ledger.records.filter(r=>r.pdv==='099').length,1);
  assert((await req('history')).data.length>=1);assert.equal((await req('fund_history')).data.length,1);assert.equal((await req('state',undefined,'&start=2026-12-20&end=2026-12-01')).status,400);
  }finally{server.close()}
 });

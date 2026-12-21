@@ -1,4 +1,4 @@
-# FUNDO DE TROCO 360 — V2.3 Controle de Caixa
+# FUNDO DE TROCO 360 — V2.4 Smart Control Edition
 
 Sistema responsivo de conciliação do fechamento X com contagem física do fundo de troco. Código fonte em HTML, CSS e JavaScript, API Node.js, MongoDB Atlas, Vercel, Chart.js, jsPDF, ExcelJS e PWA.
 
@@ -89,3 +89,13 @@ Não se destinam a impressão ou reprodução física de dinheiro. Não autentic
 
 
 A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries; as contagens antigas dos períodos permanecem intactas. O histórico de movimento possui cartões com filtros e detalhes. Os campos antigos de contagem conjunta são preservados; períodos abertos requerem nova contagem exclusiva do movimento. Em períodos históricos encerrados V2.1 com as duas contagens compatíveis, o movimento histórico é apresentado pela diferença já validada entre elas, sem alterar dados antigos. Sem divisão confiável, mostra apenas a contagem histórica. Fechar movimento não exige contagem do fundo; a retirada é registro manual posterior ao encerramento, não transferência. Cancelar registro de retirada não estorna dinheiro físico. A sugestão de troco escala uma composição de referência e não altera quantidades reais.
+
+
+## V2.4 — Smart Control Edition
+- Menu por blocos, vidro translúcido, fechamento ao tocar fora no celular, Escape e recolhimento no desktop.
+- Acompanhamento diário até a data atual: presença de X, inclusive zeradas; não presume que um dia sem X seja dia de operação. Clique para filtrar por data.
+- Lote de até 30 X no mesmo dia/horário, validação atômica pelo servidor e trilha de auditoria individual. Nenhum registro é persistido se houver erro.
+- Rascunhos de conferência na sessão do navegador (sobrevivem ao recarregamento da mesma aba, não são sincronizados nem confirmados). Descartados se a versão do banco mudar; logout limpa os rascunhos.
+- Alertas de conciliação, checklist antes do fechamento, comparação de ciclos encerrados pelo total das X, avisos orientativos de composição do fundo.
+- Backup JSON autenticado do ledger da loja; não inclui variáveis de ambiente, senhas ou fotos legadas da coleção antiga. Não há restauração automática. Guarde de forma privada.
+- Login único e coleção MongoDB existentes preservados. Sem migração destrutiva. PWA atualiza o cache para 2.4.

@@ -1,4 +1,4 @@
-import {DEN,money,cents,weekOf,addDays,totals,countTotal,samePDV,validDate,suggestFund} from './core.js?v=2.3';
+import {DEN,money,cents,weekOf,addDays,totals,countTotal,samePDV,validDate,suggestFund} from './core.js?v=2.4';
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateLabel=s=>s.split('-').reverse().join('/');
@@ -12,26 +12,59 @@ const diffText=n=>n===null?'Não conferido':n===0?'R$ 0,00 · Conciliado':(n>0?'
 const active=()=>state.records.filter(r=>!r.voided);
 const toast=t=>{clearTimeout(toastTimer);$('toast').textContent=t;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,4500)};
 async function api(action,body,params={}){let query=new URLSearchParams({action,...params});const r=await fetch('/api/index?'+query,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin'});const d=await r.json();if(!r.ok){if(r.status===401&&action!=='login'&&action!=='me')showLogin();throw Error(d.error||'Erro na solicitação')}return d}
-function showLogin(){dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
+function showLogin(){if(mobileMenu.matches)setMenu(false,{focus:false});dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
 async function enter(s){session=s;$('login').hidden=true;$('app').hidden=false;$('identity').textContent=s.user+' · Loja '+s.store;$('store').textContent='LOJA '+s.store;$('demoBanner').hidden=!s.demo;await loadAuto()}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget);$('loginError').textContent='';try{await enter(await api('login',{user:f.get('user'),password:f.get('password')}))}catch(e){$('loginError').textContent=e.message;showLogin()}});
-async function logout(){try{await api('logout',{});showLogin();$('loginForm').reset()}catch(e){toast(e.message)}}
+async function logout(){if((dirtyTotal||dirtyFund)&&!confirm('Sair e descartar os rascunhos de contagem deste dispositivo?'))return;try{await api('logout',{});clearAllDrafts();showLogin();$('loginForm').reset()}catch(e){toast(e.message)}}
 $('logout').onclick=$('mobileLogout').onclick=logout;
 function setTheme(dark){document.body.classList.toggle('dark',dark);localStorage.setItem('ft-theme',dark?'dark':'light');if(state)drawChart()}
 setTheme(localStorage.getItem('ft-theme')==='dark');$('theme').onclick=$('mobileTheme').onclick=()=>setTheme(!document.body.classList.contains('dark'));
 const pages={dashboard:'Visão geral',register:'Registrar movimento',counter:'Movimento semanal',fund:'Fundo da loja',history:'Histórico e relatórios',audit:'Auditoria',settings:'Configurações'};
-function navigate(p,remember=true){if(!pages[p])return;if(remember&&p!==page){pageTrail.push(page);if(pageTrail.length>30)pageTrail.shift()}page=p;for(const key of Object.keys(pages))$(key).hidden=key!==p;$('pageTitle').textContent=pages[p];$('returnBar').hidden=p==='dashboard';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));if(p==='dashboard'&&state)drawChart();if(p==='history'&&session)history();if(p==='fund'&&session)loadFundHistory();$('periodBar').hidden=p==='fund';window.scrollTo(0,0)}
+const mobileMenu=matchMedia('(max-width:760px)');
+let menuFocus=null;
+function setMenu(open,{focus=true}={}){
+ const app=$('app'),mobile=mobileMenu.matches;
+ app.classList.toggle('menu-open',mobile&&open);app.classList.toggle('menu-collapsed',!mobile&&!open);
+ $('menuBackdrop').hidden=!(mobile&&open);$('mainArea').inert=mobile&&open;
+ $('sideMenu').inert=!open;$('menuToggle').setAttribute('aria-expanded',String(open));
+ if(mobile&&open){menuFocus=document.activeElement;document.body.style.overflow='hidden';if(focus)$('closeMenu').focus()}
+ else{document.body.style.overflow='';if(focus&&mobile&&menuFocus){$('menuToggle').focus();menuFocus=null}}
+}
+$('menuToggle').onclick=()=>setMenu($('menuToggle').getAttribute('aria-expanded')!=='true');
+$('closeMenu').onclick=()=>{setMenu(false);$('menuToggle').focus()};
+$('menuBackdrop').onclick=()=>setMenu(false);
+mobileMenu.addEventListener('change',()=>setMenu(!mobileMenu.matches,{focus:false}));
+document.addEventListener('keydown',e=>{
+ if(!mobileMenu.matches||!$('app').classList.contains('menu-open'))return;
+ if(e.key==='Escape'){e.preventDefault();setMenu(false)}
+ if(e.key==='Tab'){const nodes=[...$('sideMenu').querySelectorAll('button:not([disabled])')];if(e.shiftKey&&document.activeElement===nodes[0]){e.preventDefault();nodes.at(-1).focus()}else if(!e.shiftKey&&document.activeElement===nodes.at(-1)){e.preventDefault();nodes[0].focus()}}
+});
+setMenu(!mobileMenu.matches,{focus:false});
+function navigate(p,remember=true){if(mobileMenu.matches)setMenu(false);if(!pages[p])return;if(remember&&p!==page){pageTrail.push(page);if(pageTrail.length>30)pageTrail.shift()}page=p;for(const key of Object.keys(pages))$(key).hidden=key!==p;$('pageTitle').textContent=pages[p];$('returnBar').hidden=p==='dashboard';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));if(p==='dashboard'&&state)drawChart();if(p==='history'&&session)history();if(p==='fund'&&session)loadFundHistory();$('periodBar').hidden=p==='fund';window.scrollTo(0,0)}
 $('backPage').onclick=()=>navigate(pageTrail.pop()||'dashboard',false);
 $('homePage').onclick=()=>{pageTrail=[];navigate('dashboard',false)};
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));
+const draftPrefix=()=>session?'ft360-draft:'+session.store+':'+session.user+':':'';
+const draftKey=kind=>draftPrefix()+(kind==='fund'?'fund':start+':'+end);
+function clearAllDrafts(){try{const prefix=draftPrefix();if(prefix)for(const k of Object.keys(sessionStorage))if(k.startsWith(prefix))sessionStorage.removeItem(k)}catch{}}
+function clearDraft(kind){try{if(session)sessionStorage.removeItem(draftKey(kind))}catch{}}
+function saveDraft(kind){if(!session||!state)return;try{const fund=kind==='fund';sessionStorage.setItem(draftKey(kind),JSON.stringify({version:state.version,counts:fund?fundCounts:counts,reason:$(fund?'fundReason':'countReason').value}));}catch{}}
+function restoreDraft(kind){
+ if(!session||!state||(kind==='fund'?state.fundLocked:state.closed||state.overlapClosed))return false;
+ try{const raw=sessionStorage.getItem(draftKey(kind));if(!raw)return false;const d=JSON.parse(raw);if(d.version!==state.version){clearDraft(kind);toast('Rascunho antigo descartado: os dados da loja mudaram. Reconte antes de salvar.');return false}
+ countTotal(d.counts);if(kind==='fund'){if(d.counts.at(-1)!==0)return false;fundCounts=d.counts;dirtyFund=true;$('fundReason').value=d.reason||''}
+ else{counts=d.counts;dirtyTotal=true;$('countReason').value=d.reason||''}return true}catch{clearDraft(kind);return false}
+}
+function draftStatus(){if(dirtyFund)$('fundSaved').textContent='Rascunho local em edição — salve para concluir.';if(dirtyTotal){$('countSaved').textContent='Rascunho local em edição — salve para concluir.';$('closeWeek').disabled=true}}
+window.addEventListener('beforeunload',e=>{if(dirtyTotal||dirtyFund){e.preventDefault();e.returnValue=''}});
 function adopt(next,isAuto,{preserveFund=true}={}){
  const fd=preserveFund&&dirtyFund?[...fundCounts]:null,fr=$('fundReason').value;
  state=next;start=next.start;end=next.end;automatic=isAuto;loadedDay=today();resetCounts();
- if(fd){fundCounts=fd;dirtyFund=true;$('fundReason').value=fr}
- resetRecord();render();if(dirtyFund)$('fundSaved').textContent='Contagem em edição — salve para concluir.';
+ if(fd){fundCounts=fd;dirtyFund=true;$('fundReason').value=fr;saveDraft('fund')}else restoreDraft('fund');restoreDraft('total');
+ resetRecord();$('recordFilter').value='';resetBatch();render();draftStatus();
 }
 async function load(a,b,isAuto=false){
- if(busy)return;if(dirtyTotal&&!confirm('Descartar contagem do movimento ainda não salva?'))return;
+ if(busy)return;if(dirtyTotal&&!confirm('Descartar contagem do movimento ainda não salva?'))return;if(dirtyTotal)clearDraft('total');
  busy=true;try{if(!isAuto&&(!validDate(a)||!validDate(b)||b<a||b>addDays(a,365)))throw Error('Selecione um período válido de até 366 dias.');
  adopt(await api(isAuto?'active':'state',undefined,isAuto?{}:{start:a,end:b}),isAuto);
  if(page==='history')history();if(page==='fund')loadFundHistory();return true
@@ -44,8 +77,9 @@ async function mutate(action,body={}){
  if(((dirtyTotal&&action!=='movement_count'&&!keepMovement)||(dirtyFund&&action!=='fund_count'&&!keepFund))&&!confirm('Há uma contagem não salva. Continuar e descartá-la?'))return false;
  const fd=keepFund?[...fundCounts]:null,md=keepMovement?[...counts]:null,fr=$('fundReason').value,mr=$('countReason').value;
  busy=true;try{
- state=await api(action,{...body,start,end,automatic,version:state.version});resetCounts();
+ state=await api(action,{...body,start,end,automatic,version:state.version});clearDraft('total');clearDraft('fund');resetCounts();
  if(fd){fundCounts=fd;dirtyFund=true;$('fundReason').value=fr}if(md&&!state.closed){counts=md;dirtyTotal=true;$('countReason').value=mr}
+ if(fd)saveDraft('fund');if(md&&!state.closed)saveDraft('total');
  if(action==='close'){
   try{adopt(await api('active'),true);navigate('dashboard');toast('Movimento encerrado. Novo ciclo aberto automaticamente.');return true}
   catch(e){render();toast('Movimento encerrado. Abra o ciclo atual para continuar.');return true}
@@ -60,6 +94,22 @@ function refreshCycleDay(){if(session&&automatic&&loadedDay!==today()&&!busy&&!d
 window.addEventListener('focus',refreshCycleDay);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCycleDay()});setInterval(refreshCycleDay,60000);
 $('fundForm').onsubmit=async e=>{e.preventDefault();try{const fund=cents($('fundAmount').value);if(fund!==state.storeFund&&confirm('Alterar o valor esperado do fundo? A última contagem ficará registrada e será comparada ao novo valor.'))await mutate('fund',{fund})}catch(e){toast(e.message)}};
 function recordList(list){return list.length?list.map(r=>`<div class="item ${r.voided?'voided':''}"><div><strong>PDV ${esc(r.pdv)}</strong><small>${dateLabel(r.date)} · ${esc(r.time)} · ${esc(r.source)} ${r.voided?' · Cancelado: '+esc(r.voidReason):''}</small></div><div class="item-actions"><strong>${money(r.amount)}</strong>${r.amount===0?'<span class="pill">Zerado</span>':''}${r.hasImage?`<button data-image="${r.id}">Foto</button>`:''}${!state.closed&&!r.voided&&!r.locked?`<button data-edit="${r.id}">Editar</button><button data-void="${r.id}">Cancelar</button>`:''}</div></div>`).join(''):'<div class="empty">Nenhum movimento neste período.</div>'}
+function renderDays(){
+ const last=end<today()?end:today(),rows=[];let recorded=0;
+ for(let d=start;d<=last;d=addDays(d,1)){const list=active().filter(r=>r.date===d),n=list.length;if(n)recorded++;
+ rows.push('<button class="day-cell '+(n?'logged':'missing')+'" data-day="'+d+'" title="'+(n?n+' X registrada(s)':'Sem X registrada')+'"><b>'+dateLabel(d).slice(0,5)+'</b><small>'+ (n?n+' X':'Sem X')+'</small></button>')}
+ $('dayGrid').innerHTML=rows.join('')||'<p>Nenhuma data até hoje.</p>';$('dayProgress').textContent=recorded+'/'+rows.length+' dias com X';
+ const alerts=[];if(!state.closed&&!state.movementCounts)alerts.push(['Conferência do movimento ainda não salva.','Conferir','counter']);
+ if(state.movementDiff!==null&&state.movementDiff!==0)alerts.push(['Movimento: '+diffText(state.movementDiff),'Detalhes','counter']);
+ if(state.fundPhysical===null)alerts.push(['Fundo da loja ainda não conferido.','Conferir','fund']);
+ else if(state.fundDiff!==0)alerts.push(['Fundo: '+diffText(state.fundDiff),'Conferir','fund']);
+ if(automatic&&state.earlierOpen)alerts.push(['Há X anteriores ao ciclo atual sem encerramento.','Consultar','register']);
+ if(state.lastMovement?.movementPhysical>0&&(!state.lastMovement.dispatch||state.lastMovement.dispatch.voided))alerts.push(['Último movimento sem retirada registrada.','Detalhes','last']);
+ $('alertCount').textContent=alerts.length+' avisos';$('alertList').innerHTML=alerts.map(([msg,label,dest])=>'<div class="alert-row"><span>'+esc(msg)+'</span><button '+(dest==='last'?'data-start="'+state.lastMovement.start+'" data-end="'+state.lastMovement.end+'" data-destination="counter"':'data-alert-page="'+dest+'"')+'>'+label+'</button></div>').join('')||'<p class="positive">Nenhum alerta de conciliação.</p>';
+}
+function filteredRecords(){const day=$('recordFilter').value;const list=state.records.filter(r=>!day||r.date===day);$('records').innerHTML=recordList([...list].reverse());$('recordCount').textContent=list.filter(r=>!r.voided).length+' registros'}
+$('recordFilter').onchange=()=>state&&filteredRecords();$('clearFilter').onclick=()=>{$('recordFilter').value='';filteredRecords()};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!state)return;if(b.dataset.day){navigate('register');$('recordFilter').value=b.dataset.day;filteredRecords();if(!state.closed&&!editing)$('recordDate').value=b.dataset.day}if(b.dataset.alertPage)navigate(b.dataset.alertPage)});
 function render(){if(!state)return;
 $('cycleLabel').textContent=automatic?'CICLO ATUAL AUTOMÁTICO':'PERÍODO PERSONALIZADO';$('weekLabel').textContent=dateLabel(start)+' — '+dateLabel(end);$('periodStart').value=start;$('periodEnd').value=end;$('weekStatus').textContent=state.closed?'Encerrado':automatic&&state.cycle.waiting?'Próximo ciclo':'Em aberto';$('weekStatus').className='pill '+(state.closed?'':'warn');
 const e=expected(),p=state.movementPhysical,d=state.movementDiff;
@@ -74,7 +124,7 @@ $('metrics').innerHTML=[['Saldo esperado do movimento',money(e),'Total das X'+(s
 $('reconcile').innerHTML=`<div class="summary-lines"><div>Total das X<strong>${money(state.movement)}</strong></div>${state.adjustment?'<div>Ajuste do movimento<strong>'+money(state.adjustment)+'</strong></div>':''}<div>Saldo esperado<strong>${money(e)}</strong></div><div>Dinheiro físico do movimento<strong>${p===null?'—':money(p)}</strong></div></div><div class="count-result"><small>VALOR FÍSICO A ENVIAR</small><strong>${p===null?'—':money(p)}</strong><span class="${diffClass(d)}">${diffText(d)}</span><small>${state.dispatch&&!state.dispatch.voided?'Retirada registrada.':p===null?'Conte apenas o movimento.':'O fundo não participa desta conta.'}</small></div>`;
 $('rankingNote').textContent=state.mode==='daily'?'Soma dos registros por PDV · sem fundo':'Último acumulado por PDV · sem fundo';
 $('pdvRank').innerHTML=state.ranking.length?state.ranking.map((r,i)=>`<div class="rank-row"><div class="rank-top"><span><b>${i+1}º · PDV ${esc(r.pdv)}</b><small>${r.quantity} registro(s)</small></span><strong>${money(r.amount)}</strong></div><div class="rank-track"><div style="width:${state.movement?100*r.amount/state.movement:0}%"></div></div><small>${state.movement?(100*r.amount/state.movement).toFixed(1).replace('.',','):'0'}% do movimento</small></div>`).join(''):'<div class="empty">Nenhum PDV registrado.</div>';
-$('recent').innerHTML=recordList([...state.records].reverse().slice(0,5));$('records').innerHTML=recordList([...state.records].reverse());$('recordCount').textContent=active().length+' registros';$('registerTotal').textContent='Movimento: '+money(state.movement);
+$('recent').innerHTML=recordList([...state.records].reverse().slice(0,5));filteredRecords();renderDays();$('registerTotal').textContent='Movimento: '+money(state.movement);
 $('auditList').innerHTML=state.audit.length?[...state.audit].reverse().map(a=>`<div class="item"><div><strong>${esc(actionNames[a.action]||a.action)}</strong><small>${esc(a.by)} · ${new Date(a.at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</small><p>${esc(a.detail)}</p></div></div>`).join(''):'<div class="empty">Nenhuma alteração registrada.</div>';
 $('mode').value=state.mode;$('adjustSign').value=state.adjustment<0?'-1':'1';$('adjustAmount').value=fmtInput(Math.abs(state.adjustment));$('adjustReason').value=state.adjustReason||'';
 for(const id of ['recordForm','settingsForm'])$(id).querySelectorAll('input,select,textarea,button').forEach(x=>x.disabled=state.closed||automatic&&state.cycle.waiting);
@@ -86,7 +136,7 @@ $('movementReceipt').disabled=!state.movementCounts;$('fundReceipt').disabled=!s
 const sent=state.dispatch&&!state.dispatch.voided;$('dispatch').hidden=!(state.closed&&state.independentClosed&&state.movementPhysical>0&&!sent);$('cancelDispatch').hidden=!sent;$('dispatchStatus').hidden=!sent;
 $('dispatchStatus').textContent=sent?'Retirada registrada: '+money(state.dispatch.amount)+' · '+new Date(state.dispatch.at).toLocaleString('pt-BR')+' · '+state.dispatch.by+(state.dispatch.reference?' · '+state.dispatch.reference:''):'';
 const suggestion=suggestFund(state.fund);$('fundSuggestion').innerHTML=suggestion.counts.map((q,i)=>q?`<div><span>${q} × ${money(DEN[i])}</span><strong>${money(q*DEN[i])}</strong></div>`:'').join('')+`<div>Total sugerido<strong>${money(suggestion.total)}</strong></div>${suggestion.remaining?'<p>Restante não representável: '+money(suggestion.remaining)+'</p>':''}`;
-renderDen();updateCount();if(page==='dashboard')drawChart();}
+renderDen();updateCount();draftStatus();updateBatch();if(page==='dashboard')drawChart();}
 function drawChart(){if(!state||!window.Chart||page!=='dashboard')return;chart?.destroy();const days=[];for(let d=start;d<=end;d=addDays(d,1))days.push(d);const data=days.map(d=>totals(state.records.filter(r=>state.mode==='daily'?r.date===d:r.date<=d),state.mode)/100);chart=new Chart($('chart'),{type:'bar',data:{labels:days.map(d=>dateLabel(d).slice(0,5)),datasets:[{data,backgroundColor:'#269e7b',borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>money(Math.round(c.raw*100))}}},scales:{x:{ticks:{maxTicksLimit:14}},y:{beginAtZero:true,ticks:{callback:v=>'R$ '+v.toLocaleString('pt-BR')}}}}})}
 function resetCounts(){counts=state.movementCounts?[...state.movementCounts]:DEN.map(()=>0);fundCounts=state.fundCounts?[...state.fundCounts]:DEN.map(()=>0);dirtyTotal=dirtyFund=false;$('countReason').value=state.movementCounts?state.countReason||'':'';$('fundReason').value=state.fundCountReason||''}
 function renderDen(){
@@ -97,6 +147,11 @@ function renderDen(){
  $(kind==='fund'?'fundCoins':'coins').innerHTML=DEN.slice(7,kind==='fund'?-1:undefined).map((d,i)=>card(d,i+7)).join('');
  }}
 function setDiff(id,d){$(id).textContent=diffText(d);$(id).className=diffClass(d)}
+function updateChecklist(){
+ const saved=!!state.movementCounts&&!dirtyTotal,justified=saved&&(state.movementDiff===0||!!state.countReason);
+ const rows=[['Período sem sobreposição',!state.overlapClosed],['Conferência do movimento salva',saved],['Diferença conciliada ou justificada',justified],['Data de fechamento válida',end<=today()]];
+ $('closeChecklist').innerHTML='<h3>Validação do fechamento</h3>'+rows.map(([name,ok])=>'<div class="checklist-line"><span>'+name+'</span><b class="'+(ok?'positive':'')+'">'+(ok?'✓':'Pendente')+'</b></div>').join('')+'<small>Confirme fisicamente que o fundo ficou separado antes de encerrar.</small>';
+}
 function updateCount(){
  const n=countTotal(counts),f=countTotal(fundCounts),e=expected(),diff=n-e;
  for(let i=0;i<DEN.length;i++){ $('totalSub'+i).textContent=money(DEN[i]*counts[i]);if($('fundSub'+i))$('fundSub'+i).textContent=money(DEN[i]*fundCounts[i]);}
@@ -108,16 +163,21 @@ function updateCount(){
  $('sendDenoms').innerHTML=counts.map((q,i)=>q?`<div><span>${q} × ${money(DEN[i])}</span><strong>${money(q*DEN[i])}</strong></div>`:'').join('')||'<p>Nenhuma cédula ou moeda informada.</p>';
  $('sendNote').textContent=dirtyTotal||!state.movementCounts?'Prévia: salve a conferência para confirmar.':'Valor exclusivo do movimento; fundo não incluído.';
  $('fundExpected').textContent=money(state.fund);$('fundPhysical').textContent=money(f);$('fundNoteTotal').textContent=money(fundCounts.slice(0,7).reduce((s,c,i)=>s+c*DEN[i],0));$('fundCoinTotal').textContent=money(fundCounts.slice(7).reduce((s,c,i)=>s+c*DEN[i+7],0));setDiff('fundDifference',dirtyFund||state.fundCounts?f-state.fund:null);
+ updateChecklist();
+ const target=suggestFund(state.fund).counts,has=dirtyFund||!!state.fundCounts;
+ const lack=DEN.map((d,i)=>({d,i})).filter(({d,i})=>d<=1000&&target[i]>0&&fundCounts[i]<target[i]).map(({d,i})=>money(d)+' ('+(target[i]-fundCounts[i])+' a menos)');
+ const high=fundCounts.slice(0,3).reduce((a,q,i)=>a+q*DEN[i],0),suggestHigh=target.slice(0,3).reduce((a,q,i)=>a+q*DEN[i],0);
+ $('fundAlerts').textContent=!has?'Confira o fundo para comparar a distribuição de troco.':(lack.length?'Abaixo da composição sugerida: '+lack.join(', ')+'. ':'Notas pequenas e moedas atendem à sugestão. ')+(high>suggestHigh?'Notas de R$ 50 ou mais acima da referência.':'')+' Referência orientativa; não é divergência financeira.';
 }
-function editQty(kind,i,x){if(kind==='fund'?state.fundLocked:state.closed)return;const arr=kind==='fund'?fundCounts:counts;arr[i]=Math.max(0,Math.min(100000,Math.floor(Number(x)||0)));document.querySelector('[data-kind="'+kind+'"][data-qty="'+i+'"]').value=arr[i];if(kind==='fund'){dirtyFund=true;$('fundSaved').textContent='Contagem em edição — salve para concluir.'}else{dirtyTotal=true;$('countSaved').textContent='Contagem em edição — salve para concluir.'}updateCount();if(kind!=='fund')$('closeWeek').disabled=true}
+function editQty(kind,i,x){if(kind==='fund'?state.fundLocked:state.closed)return;const arr=kind==='fund'?fundCounts:counts;arr[i]=Math.max(0,Math.min(100000,Math.floor(Number(x)||0)));document.querySelector('[data-kind="'+kind+'"][data-qty="'+i+'"]').value=arr[i];if(kind==='fund'){dirtyFund=true;$('fundSaved').textContent='Contagem em edição — salve para concluir.'}else{dirtyTotal=true;$('countSaved').textContent='Contagem em edição — salve para concluir.'}saveDraft(kind);updateCount();if(kind!=='fund')$('closeWeek').disabled=true}
 document.addEventListener('input',e=>{if(e.target.matches('[data-qty]'))editQty(e.target.dataset.kind,Number(e.target.dataset.qty),e.target.value)});
 document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!state)return;if(b.dataset.plus!==undefined){const i=Number(b.dataset.plus);editQty(b.dataset.kind,i,(b.dataset.kind==='fund'?fundCounts:counts)[i]+1)}if(b.dataset.minus!==undefined){const i=Number(b.dataset.minus);editQty(b.dataset.kind,i,(b.dataset.kind==='fund'?fundCounts:counts)[i]-1)}if(b.dataset.edit){const r=state.records.find(x=>x.id===b.dataset.edit);if(r&&!r.locked){navigate('register');editing=r;$('entryTitle').textContent='Editar fechamento X';$('pdv').value=r.pdv;$('amount').value=fmtInput(r.amount);$('recordDate').value=r.date;$('recordTime').value=r.time;$('recordDetails').open=true;$('editReasonWrap').hidden=false;$('editReason').required=true;$('cancelEdit').hidden=false;$('saveRecord').textContent='Salvar correção';previewValue();}}if(b.dataset.void){const reason=prompt('Por que cancelar este fechamento?');if(reason?.trim())await mutate('void',{id:b.dataset.void,reason})}if(b.dataset.image){try{const r=await api('image',undefined,{id:b.dataset.image});if(r.image){$('detailImage').src=r.image;$('imageDialog').showModal()}}catch(e){toast(e.message)}}if(b.dataset.start){const ok=await load(b.dataset.start,b.dataset.end);if(ok&&start===b.dataset.start&&end===b.dataset.end)navigate(b.dataset.destination||'dashboard')}});
-$('closeDialog').onclick=()=>$('imageDialog').close();$('zero').onclick=()=>{if(confirm('Zerar a contagem em edição?')){counts=DEN.map(()=>0);dirtyTotal=true;renderDen();updateCount();$('closeWeek').disabled=true;$('countSaved').textContent='Contagem em edição — salve para concluir.'}};
-$('zeroFund').onclick=()=>{if(confirm('Zerar a contagem do fundo?')){fundCounts=DEN.map(()=>0);dirtyFund=true;renderDen();updateCount();$('fundSaved').textContent='Contagem em edição — salve para concluir.'}};
+$('closeDialog').onclick=()=>$('imageDialog').close();$('zero').onclick=()=>{if(confirm('Zerar a contagem em edição?')){counts=DEN.map(()=>0);dirtyTotal=true;saveDraft('total');renderDen();updateCount();$('closeWeek').disabled=true;$('countSaved').textContent='Contagem em edição — salve para concluir.'}};
+$('zeroFund').onclick=()=>{if(confirm('Zerar a contagem do fundo?')){fundCounts=DEN.map(()=>0);dirtyFund=true;saveDraft('fund');renderDen();updateCount();$('fundSaved').textContent='Contagem em edição — salve para concluir.'}};
 $('saveFundCount').onclick=()=>mutate('fund_count',{counts:fundCounts,reason:$('fundReason').value});
-$('fundReason').oninput=()=>{dirtyFund=true};$('countReason').oninput=()=>{dirtyTotal=true;$('closeWeek').disabled=true};
+$('fundReason').oninput=()=>{dirtyFund=true;saveDraft('fund');draftStatus()};$('countReason').oninput=()=>{dirtyTotal=true;saveDraft('total');draftStatus();updateChecklist()};
 $('counterQuick').onclick=()=>$('counterSummary').scrollIntoView({behavior:'smooth'});
-$('saveCount').onclick=()=>mutate('movement_count',{counts,reason:$('countReason').value});$('closeWeek').onclick=()=>{if(confirm('Encerrar este movimento? O próximo ciclo começará automaticamente no dia seguinte ao último encerramento.'))mutate('close')};$('reopenWeek').onclick=()=>{const reason=prompt('Justificativa da reabertura:');if(reason?.trim())mutate('reopen',{reason})};
+$('saveCount').onclick=()=>mutate('movement_count',{counts,reason:$('countReason').value});$('closeWeek').onclick=()=>{if(confirm('Confirma que as X foram revisadas e o fundo ficou fisicamente separado? O próximo ciclo começará automaticamente no dia seguinte ao último encerramento.'))mutate('close')};$('reopenWeek').onclick=()=>{const reason=prompt('Justificativa da reabertura:');if(reason?.trim())mutate('reopen',{reason})};
 $('dispatch').onclick=()=>{if(!confirm('Registrar retirada de '+money(state.movementPhysical)+'? Confirme apenas se o dinheiro do movimento foi realmente separado e retirado.'))return;const reference=prompt('Referência do malote ou observação (opcional):','');if(reference!==null)mutate('dispatch',{reference})};
 $('cancelDispatch').onclick=()=>{const reason=prompt('Motivo do cancelamento do registro (não estorna dinheiro físico):');if(reason?.trim())mutate('dispatch_void',{reason})};
 $('settingsForm').onsubmit=async e=>{e.preventDefault();try{await mutate('settings',{mode:$('mode').value,adjustment:Number($('adjustSign').value)*cents($('adjustAmount').value||'0'),reason:$('adjustReason').value})}catch(e){toast(e.message)}};
@@ -126,8 +186,27 @@ function previewValue(){try{$('entryValue').textContent=money(cents($('amount').
 function resetRecord(keepDate=false){editing=null;$('entryTitle').textContent='Novo fechamento X';$('pdv').value='';$('amount').value='';if(!keepDate)$('recordDate').value=today()>=start&&today()<=end?today():end;$('recordTime').value=nowTime();$('recordDate').min=start;$('recordDate').max=end;$('recordDetails').open=false;$('editReason').value='';$('editReason').required=false;$('editReasonWrap').hidden=true;$('cancelEdit').hidden=true;$('saveRecord').textContent='Registrar movimento';previewValue()}
 $('amount').oninput=previewValue;$('cancelEdit').onclick=()=>resetRecord(true);
 $('recordForm').onsubmit=async e=>{e.preventDefault();if(busy||state.closed)return;try{const date=$('recordDate').value,time=$('recordTime').value,pdv=$('pdv').value,amount=cents($('amount').value);if(date<start||date>end)throw Error('A data deve pertencer ao período selecionado.');const repeated=active().some(r=>r.id!==editing?.id&&r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);if(repeated&&!confirm('Este PDV já tem o mesmo valor nesta data. É outro fechamento?'))return;const ok=await mutate(editing?'edit':'record',{date,time,pdv,amount,id:editing?.id,reason:$('editReason').value,allowRepeat:repeated});if(ok){resetRecord(true);$('pdv').focus()}}catch(e){toast(e.message)}};
+function addBatchRow(pdv='',amount=''){
+ if($('batchRows').children.length>=30)return;
+ const div=document.createElement('div');div.className='batch-row';div.innerHTML='<input class="batch-pdv" inputmode="numeric" maxlength="8" aria-label="PDV do lote" placeholder="PDV"><input class="batch-amount" inputmode="decimal" aria-label="Valor do lote" placeholder="0,00"><button type="button" aria-label="Remover linha">×</button>';
+ div.children[0].value=pdv;div.children[1].value=amount;div.lastElementChild.onclick=()=>{div.remove();if(!$('batchRows').children.length)addBatchRow();updateBatch()};$('batchRows').append(div);
+}
+function resetBatch(){ $('batchRows').replaceChildren();addBatchRow();$('batchDate').value=today()>=start&&today()<=end?today():end;$('batchDate').min=start;$('batchDate').max=end;$('batchTime').value=nowTime();updateBatch()}
+function updateBatch(){const rows=[...$('batchRows').children];let total=0;for(const row of rows){try{total+=cents(row.children[1].value||'0')}catch{}}$('batchTotal').textContent=rows.length+' linha(s) · Soma dos valores: '+money(total);const disabled=!state||state.closed||(automatic&&state.cycle.waiting);$('batchPanel').querySelectorAll('input,button').forEach(el=>el.disabled=disabled)}
+$('addBatch').onclick=()=>{addBatchRow();updateBatch()};$('batchRows').oninput=updateBatch;
+$('saveBatch').onclick=async()=>{if(busy||!state||state.closed)return;try{
+ const date=$('batchDate').value,time=$('batchTime').value;if(!validDate(date)||date<start||date>end||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('Informe data e horário válidos dentro do período.');
+ const rows=[...$('batchRows').children].map(row=>({pdv:row.children[0].value.trim(),raw:row.children[1].value.trim()})).filter(r=>r.pdv||r.raw);
+ if(!rows.length)throw Error('Adicione pelo menos um PDV e valor.');
+ const entries=rows.map(r=>{if(!/^\d{1,8}$/.test(r.pdv)||!r.raw)throw Error('Preencha PDV e valor em todas as linhas.');return {pdv:r.pdv,amount:cents(r.raw),date,time}});
+ if(entries.some((r,i)=>entries.slice(0,i).some(x=>samePDV(x.pdv,r.pdv))))throw Error('PDV repetido no lote. Lance fechamentos com horários diferentes individualmente.');
+ for(const r of entries){if(active().some(x=>x.date===date&&x.time===time&&samePDV(x.pdv,r.pdv)))throw Error('PDV '+r.pdv+' já possui X na mesma data e hora.');const repeated=active().some(x=>x.date===date&&x.amount===r.amount&&samePDV(x.pdv,r.pdv));if(repeated&&!confirm('PDV '+r.pdv+' já tem este valor no dia. Confirma outro fechamento?'))return;r.allowRepeat=repeated}
+ if(!confirm('Registrar '+entries.length+' X? Soma dos valores: '+money(entries.reduce((a,r)=>a+r.amount,0))+' (a regra do período determina o acumulado).'))return;
+ if(await mutate('record_batch',{entries})){resetBatch();toast(entries.length+' X registradas com sucesso.')}
+ }catch(e){toast(e.message)}};
 const stamp=at=>at?new Date(at).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Data não registrada';
-function renderHistory(){
+function renderComparison(){const closed=historyData.filter(w=>w.closed).slice(0,6).reverse(),max=Math.max(1,...closed.map(w=>w.movement));$('historyCompare').innerHTML=closed.length?'<h2>Comparativo dos últimos ciclos encerrados</h2><small>Total das X, sem fundo e sem ajustes. Períodos podem ter durações diferentes.</small>'+closed.map(w=>'<div class="comparison-entry"><div class="row"><small>'+dateLabel(w.start)+' – '+dateLabel(w.end)+'</small><strong>'+money(w.movement)+'</strong></div><div class="rank-track"><div style="width:'+Math.max(0,100*w.movement/max)+'%"></div></div></div>').join(''):'<p>Nenhum ciclo encerrado para comparar.</p>'}
+function renderHistory(){renderComparison();
  const filter=$('historyFilter').value,items=historyData.filter(w=>filter==='all'||(filter==='closed'?w.closed:!w.closed));
  $('historyList').innerHTML=items.length?items.map(w=>`<article class="history-card"><div class="panel-head"><div><strong>${dateLabel(w.start)} a ${dateLabel(w.end)}</strong><small>${w.records} registro(s) de PDV</small></div><span class="pill ${w.closed?'':'warn'}">${w.closed?'Encerrado':'Em aberto'}</span></div><small>Saldo esperado</small><div class="history-value">${money(w.expected)}</div><div class="${diffClass(w.movementDiff)}">${diffText(w.movementDiff)}</div><details><summary>Ver detalhes</summary><div class="summary-lines"><div>Total das X<strong>${money(w.movement)}</strong></div><div>Físico<strong>${w.movementPhysical===null?'—':money(w.movementPhysical)}</strong></div><div>Retirada<strong>${w.dispatch&&!w.dispatch.voided?money(w.dispatch.amount):'Não registrada'}</strong></div>${w.legacyPhysical!==null?'<div>Contagem conjunta histórica<strong>'+money(w.legacyPhysical)+'</strong></div>':''}</div><button class="full" data-start="${w.start}" data-end="${w.end}" data-destination="counter">Abrir movimento</button></details></article>`).join(''):'<div class="empty">Nenhum ciclo neste filtro.</div>';
 }
@@ -135,13 +214,14 @@ async function history(){try{historyData=await api('history');renderHistory()}ca
 $('refreshHistory').onclick=history;$('historyFilter').onchange=renderHistory;
 async function loadFundHistory(){try{const entries=await api('fund_history');$('fundHistoryList').innerHTML=entries.length?entries.map(f=>`<article class="history-card"><div class="panel-head"><div><strong>${stamp(f.at)}</strong><small>${esc(f.by)}${f.legacy?' · Histórico anterior':''}</small></div><span class="pill">Conferência</span></div><div class="history-value">${money(f.physical)}</div><span class="${diffClass(f.diff)}">${f.target===null?'Meta histórica não registrada':diffText(f.diff)}</span><details><summary>Ver detalhes</summary><div class="summary-lines"><div>Fundo esperado na data<strong>${f.target===null?'—':money(f.target)}</strong></div>${f.counts.map((q,i)=>q?'<div>'+q+' × '+money(DEN[i])+'<strong>'+money(q*DEN[i])+'</strong></div>':'').join('')}</div>${f.reason?'<p>'+esc(f.reason)+'</p>':''}</details></article>`).join(''):'<div class="empty">Nenhuma conferência registrada.</div>'}catch(e){toast(e.message)}}
 $('refreshFundHistory').onclick=loadFundHistory;
+$('backup').onclick=async()=>{if(!confirm('Exportar os registros, períodos e auditoria da loja? O arquivo contém dados financeiros internos. Guarde-o em local seguro.'))return;try{const data=await api('backup');const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='Backup_Fundo_Troco_'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);toast('Backup exportado.')}catch(e){toast(e.message)}};
 const numeric=n=>n===null?'Não conferido':n/100;
 function movementRows(){return [['Total das X',state.movement/100],['Ajuste do movimento',state.adjustment/100],['Saldo esperado do movimento',expected()/100],['Movimento físico',numeric(state.movementPhysical)],['Divergência',numeric(state.movementDiff)],['Justificativa',state.movementCounts?state.countReason||'':''],['Retirada registrada',state.dispatch&&!state.dispatch.voided?state.dispatch.amount/100:'Não'],['Referência',state.dispatch&&!state.dispatch.voided?state.dispatch.reference:'']]}
 function fundRows(){return [['Fundo configurado atual',state.fund/100],['Meta da última conferência',numeric(state.fundCountExpected)],['Fundo físico',numeric(state.fundPhysical)],['Divergência na conferência',numeric(state.fundPhysical===null||state.fundCountExpected===null?null:state.fundPhysical-state.fundCountExpected)],['Data da conferência',stamp(state.fundCountAt)],['Justificativa',state.fundCountReason||'']]}
 const headRows=()=>[['Fundo de Troco 360','Loja '+session.store],['Período',start,end]];
 const denRows=(arr,fund=false)=>[['Denominação (R$)','Quantidade','Subtotal (R$)'],...DEN.slice(0,fund?-1:undefined).map((d,i)=>[d/100,arr?arr[i]:'—',arr?d*arr[i]/100:'—'])];
 $('excel').onclick=async()=>{try{const wb=new ExcelJS.Workbook();const sheets=[['Movimento',[...headRows(),...movementRows(),...denRows(state.movementCounts)]],['Fundo',[['Fundo de Troco 360','Loja '+session.store],...fundRows(),...denRows(state.fundCounts,true)]],['Fechamentos',[['Data','Hora','PDV','Valor (R$)','Responsável','Status'],...state.records.map(r=>[r.date,r.time,r.pdv,r.amount/100,r.by,r.voided?'Cancelado':'Ativo'])]],['Ranking PDVs',[['PDV','Valor (R$)','Registros'],...state.ranking.map(r=>[r.pdv,r.amount/100,r.quantity])]],['Auditoria',[['Data','Responsável','Ação','Detalhe'],...state.audit.map(a=>[a.at,a.by,actionNames[a.action]||a.action,a.detail])]]];if(state.legacyCount)sheets.push(['Histórico conjunto',denRows(state.counts)]);for(const [name,rows] of sheets){const s=wb.addWorksheet(name);s.addRows(rows);s.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};s.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF123D35'}};s.columns.forEach(c=>c.width=31)}const url=URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));const a=document.createElement('a');a.href=url;a.download='Fundo_Troco_'+start+'_'+end+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)}catch(e){toast('Falha ao exportar Excel: '+e.message)}};
-function pdfReport(kind='all'){try{const pdf=new jspdf.jsPDF();let y=20;function line(s){for(const l of pdf.splitTextToSize(String(s),176)){if(y>277){pdf.addPage();y=20}pdf.text(l,17,y);y+=6}}function rows(rs){for(const r of rs)line(r.join(' | '))}pdf.setFontSize(16);line('FUNDO DE TROCO 360');pdf.setFontSize(10);rows(kind==='fund'?[['Loja',session.store]]:headRows());if(kind!=='fund'){y+=5;line('MOVIMENTO');rows(movementRows());rows(denRows(state.movementCounts));if(state.countAt)line('Conferência: '+state.countAt+' | '+state.countBy);if(state.dispatch&&!state.dispatch.voided)line('Retirada: '+state.dispatch.at+' | '+state.dispatch.by)}if(kind!=='movement'){y+=5;line('FUNDO DA LOJA');rows(fundRows());rows(denRows(state.fundCounts,true));if(state.fundCountAt)line('Conferência: '+state.fundCountAt+' | '+state.fundCountBy)}if(kind==='all'){if(state.legacyCount){line('CONTAGEM CONJUNTA HISTORICA');rows(denRows(state.counts))}y+=5;line('DOCUMENTOS X');for(const r of state.records)line([r.date,r.time,'PDV '+r.pdv,money(r.amount),r.voided?'Cancelado':'Ativo'].join(' | '));y+=5;line('RANKING PDVs');for(const r of state.ranking)line('PDV '+r.pdv+' | '+money(r.amount));y+=5;line('AUDITORIA');for(const a of state.audit)line([a.at,a.by,actionNames[a.action]||a.action,a.detail].join(' | '))}pdf.save('Conferencia_'+kind+'_'+start+'_'+end+'.pdf')}catch(e){toast('Falha ao exportar PDF: '+e.message)}}
+function pdfReport(kind='all'){try{const pdf=new jspdf.jsPDF();let y=20;function line(s){for(const l of pdf.splitTextToSize(String(s),176)){if(y>277){pdf.addPage();y=20}pdf.text(l,17,y);y+=6}}function rows(rs){for(const r of rs)line(r.join(' | '))}pdf.setFillColor(18,61,53);pdf.rect(0,0,210,14,'F');pdf.setTextColor(18,61,53);pdf.setFontSize(16);line('FUNDO DE TROCO 360');pdf.setFontSize(11);line(kind==='fund'?'Comprovante do fundo':kind==='movement'?'Comprovante do movimento':'Relatório operacional');pdf.setTextColor(35,45,41);pdf.setFontSize(10);rows(kind==='fund'?[['Loja',session.store]]:headRows());if(kind!=='fund'){y+=5;line('MOVIMENTO');rows(movementRows());rows(denRows(state.movementCounts));if(state.countAt)line('Conferência: '+state.countAt+' | '+state.countBy);if(state.dispatch&&!state.dispatch.voided)line('Retirada: '+state.dispatch.at+' | '+state.dispatch.by)}if(kind!=='movement'){y+=5;line('FUNDO DA LOJA');rows(fundRows());rows(denRows(state.fundCounts,true));if(state.fundCountAt)line('Conferência: '+state.fundCountAt+' | '+state.fundCountBy)}if(kind==='all'){if(state.legacyCount){line('CONTAGEM CONJUNTA HISTORICA');rows(denRows(state.counts))}y+=5;line('DOCUMENTOS X');for(const r of state.records)line([r.date,r.time,'PDV '+r.pdv,money(r.amount),r.voided?'Cancelado':'Ativo'].join(' | '));y+=5;line('RANKING PDVs');for(const r of state.ranking)line('PDV '+r.pdv+' | '+money(r.amount));y+=5;line('AUDITORIA');for(const a of state.audit)line([a.at,a.by,actionNames[a.action]||a.action,a.detail].join(' | '))}for(let page=1;page<=pdf.getNumberOfPages();page++){pdf.setPage(page);pdf.setFontSize(8);pdf.setTextColor(90,110,100);pdf.text('CE '+session.store+' | Fundo de Troco 360 V2.4 | '+page+'/'+pdf.getNumberOfPages(),17,289)}pdf.save('Conferencia_'+kind+'_'+start+'_'+end+'.pdf')}catch(e){toast('Falha ao exportar PDF: '+e.message)}}
 $('pdf').onclick=()=>pdfReport();$('movementReceipt').onclick=()=>pdfReport('movement');$('fundReceipt').onclick=()=>pdfReport('fund');
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false});$('install').onclick=async()=>{await installEvent?.prompt();$('install').hidden=true;installEvent=null};if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 api('me').then(enter).catch(()=>showLogin());navigate('dashboard');

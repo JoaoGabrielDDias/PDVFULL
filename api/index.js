@@ -48,6 +48,7 @@ if(action==='image'&&req.method==='GET'){
  return send(200,{image:w?.records.find(x=>x.id===r.id)?.image||null});
 }
 const l=await ledger();
+if(action==='backup'&&req.method==='GET')return send(200,{format:'ft360-ledger-v2',exportedAt:new Date().toISOString(),store:store(),ledger:l});
 if(action==='history'&&req.method==='GET')return send(200,periodHistory(l));
 if(action==='fund_history'&&req.method==='GET')return send(200,fundHistory(l));
 if(action==='active'&&req.method==='GET'){const c=activeCycle(l);return send(200,view(l,c.start,c.end,{automatic:true}));}
