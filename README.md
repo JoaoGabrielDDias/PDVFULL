@@ -1,4 +1,4 @@
-# FUNDO DE TROCO 360 — V2.7 Smart Operation Edition
+# FUNDO DE TROCO 360 — V2.8 Retirada Express
 
 Sistema responsivo de conciliação do fechamento X com contagem física do fundo de troco. Código fonte em HTML, CSS e JavaScript, API Node.js, MongoDB Atlas, Vercel, Chart.js, jsPDF, ExcelJS e PWA.
 
@@ -124,3 +124,11 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 - Histórico de malotes e filtro de auditoria do período selecionado, preservando registro anterior.
 - Rascunhos de movimento e fundo na coleção separada cash_drafts_v1: salvar/restaurar explicitamente, um rascunho por tipo, loja e login. Validação de versão do ledger e revisão do rascunho evita sobreposição ou restauração de dados desatualizados. Nenhuma alteração de saldo até salvar conferência. A coleção é criada no primeiro uso.
 - Login único, coleção movement_ledger_v2 e dados existentes preservados.
+
+
+## V2.8 — Retirada Express
+- Retirado o botão redundante de registrar X abaixo do saldo inicial. O menu e o atalho flutuante preservam o lançamento rápido.
+- No movimento encerrado, duas ações de comprovantes: WhatsApp (imagem via compartilhamento nativo, texto como alternativa) e Formulário Prosegur (liberado após registrar a retirada física).
+- Preparação opcional de PDFs a partir das fotos JPEG/PNG dos comprovantes originais e dos fechamentos X, separados, com nome do período e loja. Um PDF original pode ser baixado com nome padronizado sem alteração. Para PDFs múltiplos ou mistos, use os originais no formulário. Arquivos tratados no navegador; não são armazenados ou enviados à API.
+- O formulário corporativo abre em nova aba, com login do Google e anexos escolhidos pelo responsável. Não preenche ou envia automaticamente o formulário, nem armazena credenciais corporativas ou afirma que a submissão foi feita. O resumo interno compartilhado não substitui o recibo original da transportadora.
+- Sem alterações no banco de dados ou nas regras financeiras.

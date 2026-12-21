@@ -73,3 +73,25 @@ test('rascunho sincronizado valida versão, período e tipo',()=>{
  assert.throws(()=>validateRestoredDraft({...d,start:'2026-12-19'},s,'total'),/outro período/);
  assert.throws(()=>validateRestoredDraft({...d,kind:'fund',counts:[...Array(12).fill(0),1]},s,'fund'),/inválido/);
 });
+
+import {withdrawalActions,withdrawalShareText,attachmentPlan,CORPORATE_WITHDRAWAL_FORM} from '../public/ui.js';
+test('ações da retirada só liberam formulário após retirada ativa e movimento encerrado',()=>{
+ const s={...state,closed:true,expected:10000,movementPhysical:10001,movementDiff:1};
+ assert.deepEqual(withdrawalActions(s),{whatsapp:true,form:false});
+ assert.equal(withdrawalActions({...s,dispatch:{amount:10001}}).form,true);
+ assert.equal(withdrawalActions({...s,dispatch:{amount:10001,voided:true}}).form,false);
+ assert.equal(withdrawalActions({...s,closed:false}).whatsapp,false);
+ const message=withdrawalShareText(s,'0254');
+ assert.match(message,/Retirada: Não registrada/);
+ assert.match(message,/não substitui o comprovante original/);
+ assert.match(withdrawalShareText({...s,dispatch:{amount:10001,reference:'M1'}},'0254'),/Referência: M1/);
+ assert.equal(new URL(CORPORATE_WITHDRAWAL_FORM).hostname,'docs.google.com');
+});
+test('preparação local de anexos separa PDFs originais e fotos de forma segura',()=>{
+ const jpg={name:'X.jpg',type:'image/jpeg',size:100},png={name:'X2.png',type:'image/png',size:100},pdf={name:'recibo.pdf',type:'application/pdf',size:500};
+ assert.equal(attachmentPlan([jpg,png]).kind,'images');assert.equal(attachmentPlan([pdf]).kind,'pdf');
+ assert.throws(()=>attachmentPlan([jpg,pdf]),/tipos mistos/);
+ assert.throws(()=>attachmentPlan([]),/Selecione/);
+ assert.throws(()=>attachmentPlan([{name:'script.js',type:'text/javascript',size:1}]),/JPEG/);
+ assert.throws(()=>attachmentPlan(Array(61).fill(jpg)),/60 arquivos/);
+});
