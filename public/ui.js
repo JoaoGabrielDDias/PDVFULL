@@ -1,4 +1,4 @@
-import {money} from './core.js?v=2.5';
+import {money,cents,validDate,samePDV} from './core.js?v=2.6';
 // The inbox describes the current selected period and the independent store fund.
 // Reading an item only changes the local display, never a ledger or audit entry.
 export function notificationItems(state,automatic){
@@ -16,4 +16,21 @@ export function notificationItems(state,automatic){
   add('closed:'+last.start+':'+last.end+':'+(last.closedAt||''),'success','Último movimento encerrado','Consulte a conferência e os detalhes do período encerrado.','counter','Ver movimento',last);
  }
  return rows;
+}
+
+// Client-only helpers; the existing authenticated API remains the final authority.
+export function filterCashRecords(records,{search='',date='',filter='all',today=''}={}){
+ const query=String(search).trim();
+ return records.filter(r=>(!query||String(r.pdv).includes(query))&&(!date||r.date===date)&&
+ (filter==='all'||filter==='today'&&r.date===today||filter==='zero'&&!r.voided&&r.amount===0||filter==='void'&&r.voided));
+}
+
+export function validateQuickRecord(state,{date,time,pdv,rawAmount},automatic){
+ if(!state||state.closed||automatic&&state.cycle?.waiting)throw Error('Selecione um ciclo aberto para registrar uma X.');
+ const id=String(pdv).trim(),amount=cents(rawAmount);
+ if(!validDate(date)||date<state.start||date>state.end||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!/^\d{1,8}$/.test(id))throw Error('Preencha PDV, valor, horário e data dentro do período.');
+ if(state.locked?.some(p=>date>=p.start&&date<=p.end))throw Error('Esta data pertence a um período encerrado.');
+ const same=state.records.filter(r=>!r.voided&&r.date===date&&samePDV(r.pdv,id));
+ if(same.some(r=>r.time===time))throw Error('Este PDV já tem uma X na mesma data e hora. Revise o horário.');
+ return {date,time,pdv:id,amount,repeated:same.some(r=>r.amount===amount)};
 }

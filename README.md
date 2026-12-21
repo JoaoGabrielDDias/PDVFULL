@@ -1,4 +1,4 @@
-# FUNDO DE TROCO 360 — V2.5 Premium Experience Edition
+# FUNDO DE TROCO 360 — V2.6 Mobile Experience Edition
 
 Sistema responsivo de conciliação do fechamento X com contagem física do fundo de troco. Código fonte em HTML, CSS e JavaScript, API Node.js, MongoDB Atlas, Vercel, Chart.js, jsPDF, ExcelJS e PWA.
 
@@ -106,3 +106,11 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 - Confirmações e justificativas em diálogos acessíveis, com resumo de valores, ESC, botão de voltar e toque externo para cancelar sem executar.
 - Feedback visual de gravação e mensagens de sucesso/erro, bloqueio de interações durante mutações, suporte a tema escuro e preferência de movimento reduzido.
 - As regras de negócio, banco, login único e registros anteriores são mantidos. O navegador ainda gerencia o aviso nativo de sair com rascunhos e a instalação PWA.
+
+## V2.6 — Mobile Experience Edition
+- Seletor de período recolhido por padrão; expandir para alterar início/fim e aplicar ou voltar ao ciclo automático.
+- Registro rápido de X em janela inferior no celular e central no desktop, com data e hora editáveis, zero válido, confirmação de possível repetição e opção de salvar e continuar. Usa a mesma API, auditoria e validações existentes.
+- Contadores com abas de cédulas/moedas, quantidades compactas e total/diferença fixos no rodapé mobile (movimento e fundo independentes).
+- Busca instantânea por PDV e filtros por data, hoje, zerados e cancelados. A soma filtrada é informativa; não substitui a regra financeira do ciclo.
+- Atalhos flutuantes, gesto de atualização da visão geral, restauração de rolagem ao voltar, indicador da última disponibilidade do servidor e vibração breve após registro rápido quando compatível.
+- Mantém o login, a coleção MongoDB e as regras de cálculo da V2.5; não modifica registros anteriores. O registro rápido não é salvo até confirmação do servidor.
