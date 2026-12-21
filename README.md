@@ -132,3 +132,6 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 - Preparação opcional de PDFs a partir das fotos JPEG/PNG dos comprovantes originais e dos fechamentos X, separados, com nome do período e loja. Um PDF original pode ser baixado com nome padronizado sem alteração. Para PDFs múltiplos ou mistos, use os originais no formulário. Arquivos tratados no navegador; não são armazenados ou enviados à API.
 - O formulário corporativo abre em nova aba, com login do Google e anexos escolhidos pelo responsável. Não preenche ou envia automaticamente o formulário, nem armazena credenciais corporativas ou afirma que a submissão foi feita. O resumo interno compartilhado não substitui o recibo original da transportadora.
 - Sem alterações no banco de dados ou nas regras financeiras.
+
+## V2.8.1 — Acesso direto Prosegur
+- Removida a janela intermediária de preparação de documentos. O botão Formulário Prosegur abre diretamente o Google Forms em nova aba, após registrar a retirada. Anexos e envio são feitos no formulário corporativo. WhatsApp e regras financeiras preservados.

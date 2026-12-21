@@ -1,5 +1,5 @@
-import {DEN,money,cents,weekOf,addDays,totals,countTotal,samePDV,validDate,suggestFund} from './core.js?v=2.8';
-import {notificationItems,filterCashRecords,validateQuickRecord,closingReadiness,receiptData,validateRestoredDraft,withdrawalActions,withdrawalShareText,attachmentPlan,CORPORATE_WITHDRAWAL_FORM} from './ui.js?v=2.8';
+import {DEN,money,cents,weekOf,addDays,totals,countTotal,samePDV,validDate,suggestFund} from './core.js?v=2.8.1';
+import {notificationItems,filterCashRecords,validateQuickRecord,closingReadiness,receiptData,validateRestoredDraft,withdrawalActions,withdrawalShareText,CORPORATE_WITHDRAWAL_FORM} from './ui.js?v=2.8.1';
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateLabel=s=>s.split('-').reverse().join('/');
@@ -46,7 +46,7 @@ async function api(action,body,params={}){
  catch(e){connectionStatus(navigator.onLine?'error':'offline');throw Error('Não foi possível acessar o servidor. Verifique a conexão e consulte os registros antes de tentar novamente.')}
  if(!r.ok){if(r.status===401&&action!=='login'&&action!=='me')showLogin();throw Error(d.error||'Erro na solicitação')}return d
 }
-function showLogin(){closeNotifications();closeQuick();setFloating(false);setPrivacy(false);exitFocus();closeWizard();closeReceipt();closeProsegur();quickContext='';sessionEntries=[];favoritePDVs=[];if(mobileMenu.matches)setMenu(false,{focus:false});dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
+function showLogin(){closeNotifications();closeQuick();setFloating(false);setPrivacy(false);exitFocus();closeWizard();closeReceipt();quickContext='';sessionEntries=[];favoritePDVs=[];if(mobileMenu.matches)setMenu(false,{focus:false});dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
 async function enter(s){session=s;readKeys=loadReadKeys();loadPreferences();$('login').hidden=true;$('app').hidden=false;$('identity').textContent=s.user+' · Loja '+s.store;$('store').textContent='LOJA '+s.store;$('demoBanner').hidden=!s.demo;await loadAuto()}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('button[type=submit],button');if(submit.disabled)return;submit.disabled=true;const f=new FormData(e.currentTarget);$('loginError').textContent='';try{await enter(await api('login',{user:f.get('user'),password:f.get('password')}))}catch(e){$('loginError').textContent=e.message;showLogin()}finally{submit.disabled=false}});
 async function logout(){if(busy||actionOpen())return;if((dirtyTotal||dirtyFund)&&!await askConfirm('Sair e descartar os rascunhos de contagem deste dispositivo?',{title:'Sair do sistema?',label:'Sair'}))return;setBusy(true,'Encerrando sessão…');try{await api('logout',{});clearAllDrafts();showLogin();$('loginForm').reset()}catch(e){toast(e.message,'danger')}finally{setBusy(false)}}
@@ -85,7 +85,7 @@ function savePreference(name,value){try{if(session)localStorage.setItem(preferen
 function loadPreferences(){favoritePDVs=localPref('favorites',[]);if(!Array.isArray(favoritePDVs))favoritePDVs=[];dashboardPrefs=localPref('dashboard',{});if(!dashboardPrefs||typeof dashboardPrefs!=='object')dashboardPrefs={};applyDashboardPrefs()}
 function applyDashboardPrefs(){document.querySelectorAll('[data-dashboard-pref]').forEach(el=>el.hidden=dashboardPrefs[el.dataset.dashboardPref]===false);document.querySelectorAll('[data-pref]').forEach(el=>el.checked=dashboardPrefs[el.dataset.pref]!==false)}
 document.querySelectorAll('[data-pref]').forEach(el=>el.onchange=()=>{dashboardPrefs[el.dataset.pref]=el.checked;savePreference('dashboard',dashboardPrefs);applyDashboardPrefs();if(state&&page==='dashboard')drawChart()});
-function setPrivacy(on){$('app').classList.toggle('privacy',on);$('privacyCover').hidden=!on;$('privacyToggle').setAttribute('aria-pressed',String(on));$('privacyToggle').setAttribute('aria-label',on?'Exibir valores':'Ocultar valores');$('privacyToggle').textContent=on?'⊘':'◉';if(on){exitFocus();closeNotifications();closeQuick();closeWizard();closeReceipt();closeProsegur();setFloating(false);$('toast').hidden=true}}
+function setPrivacy(on){$('app').classList.toggle('privacy',on);$('privacyCover').hidden=!on;$('privacyToggle').setAttribute('aria-pressed',String(on));$('privacyToggle').setAttribute('aria-label',on?'Exibir valores':'Ocultar valores');$('privacyToggle').textContent=on?'⊘':'◉';if(on){exitFocus();closeNotifications();closeQuick();closeWizard();closeReceipt();setFloating(false);$('toast').hidden=true}}
 $('privacyToggle').onclick=()=>setPrivacy(!$('app').classList.contains('privacy'));
 $('privacyReveal').onclick=()=>setPrivacy(false);
 let focusKind=null;
@@ -181,7 +181,7 @@ async function mutate(action,body={}){
 $('periodForm').onsubmit=async e=>{e.preventDefault();try{if(await load($('periodStart').value,$('periodEnd').value))setPeriodExpanded(false)}catch{}};
 $('currentWeek').onclick=async()=>{try{if(await loadAuto())setPeriodExpanded(false)}catch{}};
 // Recarrega a data automaticamente quando o aplicativo fica aberto durante a virada do dia.
-function refreshCycleDay(){if(session&&automatic&&loadedDay!==today()&&!busy&&!actionOpen()&&!$('notificationDialog').open&&!$('quickDialog').open&&!$('wizardDialog').open&&!$('receiptDialog').open&&!$('prosegurDialog').open&&!cloudLock&&!quickSubmitting&&!dirtyTotal&&!editing&&!(page==='register'&&($('pdv').value||$('amount').value||[...$('batchRows').querySelectorAll('input')].some(el=>el.value))))loadAuto().catch(()=>{})}
+function refreshCycleDay(){if(session&&automatic&&loadedDay!==today()&&!busy&&!actionOpen()&&!$('notificationDialog').open&&!$('quickDialog').open&&!$('wizardDialog').open&&!$('receiptDialog').open&&!cloudLock&&!quickSubmitting&&!dirtyTotal&&!editing&&!(page==='register'&&($('pdv').value||$('amount').value||[...$('batchRows').querySelectorAll('input')].some(el=>el.value))))loadAuto().catch(()=>{})}
 window.addEventListener('focus',refreshCycleDay);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCycleDay()});setInterval(refreshCycleDay,60000);
 async function refreshCurrent(){
  if(!session||!state||busy||actionOpen()||$('notificationDialog').open||$('quickDialog').open||quickSubmitting)return;
@@ -265,7 +265,7 @@ $('saveCount').disabled=state.closed||state.overlapClosed||automatic&&state.cycl
 $('countSaved').textContent=state.movementCounts?'Conferido por '+state.countBy+' em '+new Date(state.countAt).toLocaleString('pt-BR'):state.legacyCount?'Contagem conjunta anterior preservada no histórico. Faça uma nova contagem exclusiva do movimento.':'Conferência ainda não salva.';
 $('saveFundCount').disabled=state.fundLocked;$('zeroFund').disabled=state.fundLocked;$('fundReason').disabled=state.fundLocked;$('countReason').disabled=state.closed;
 $('fundSaved').textContent=state.fundCounts?'Conferido por '+state.fundCountBy+' em '+new Date(state.fundCountAt).toLocaleString('pt-BR'):'Fundo ainda não conferido.';
-const actions=withdrawalActions(state);$('withdrawalActions').hidden=!actions.whatsapp;$('digitalReceipt').disabled=!actions.whatsapp;$('prosegurForm').disabled=!actions.form;$('withdrawalHelp').textContent=actions.form?'Compartilhe o resumo ou prepare os documentos originais para o formulário corporativo.':'Registre a retirada física para liberar o formulário Prosegur.';$('fundReceipt').disabled=!state.fundCounts;
+const actions=withdrawalActions(state);$('withdrawalActions').hidden=!actions.whatsapp;$('digitalReceipt').disabled=!actions.whatsapp;$('prosegurForm').disabled=!actions.form;$('withdrawalHelp').textContent=actions.form?'':'Registre a retirada física para liberar o formulário Prosegur.';$('withdrawalHelp').hidden=actions.form;$('fundReceipt').disabled=!state.fundCounts;
 const sent=state.dispatch&&!state.dispatch.voided;$('dispatch').hidden=!(state.closed&&state.independentClosed&&state.movementPhysical>0&&!sent);$('cancelDispatch').hidden=!sent;$('dispatchStatus').hidden=!sent;
 $('dispatchStatus').textContent=sent?'Retirada registrada: '+money(state.dispatch.amount)+' · '+new Date(state.dispatch.at).toLocaleString('pt-BR')+' · '+state.dispatch.by+(state.dispatch.reference?' · '+state.dispatch.reference:''):'';
 const suggestion=suggestFund(state.fund);$('fundSuggestion').innerHTML=suggestion.counts.map((q,i)=>q?`<div><span>${q} × ${money(DEN[i])}</span><strong>${money(q*DEN[i])}</strong></div>`:'').join('')+`<div>Total sugerido<strong>${money(suggestion.total)}</strong></div>${suggestion.remaining?'<p>Restante não representável: '+money(suggestion.remaining)+'</p>':''}`;
@@ -457,53 +457,11 @@ $('receiptShare').onclick=async()=>{
  try{if(file&&navigator.share&&navigator.canShare?.({files:[file]})){await navigator.share({files:[file],title:'Resumo do movimento'});return}window.open('https://wa.me/?text='+encodeURIComponent(receiptMessage),'_blank','noopener,noreferrer')}
  catch(e){if(e.name!=='AbortError'){$('receiptWhatsAppText').hidden=false;}}
 };
-let prosegurContext=null,preparingAttachment=false;
-function closeProsegur(){if($('prosegurDialog').open)$('prosegurDialog').close()}
-function clearProsegur(){
- prosegurContext=null;$('prosegurFiles').value='';$('xFiles').value='';$('prosegurFileInfo').textContent=$('xFileInfo').textContent='Nenhum arquivo selecionado.';$('prosegurStatus').textContent='';
-}
-$('corporateFormLink').href=CORPORATE_WITHDRAWAL_FORM;
 $('prosegurForm').onclick=()=>{
  if(!state||!withdrawalActions(state).form)return;
- clearProsegur();const d=receiptData(state);prosegurContext={store:session.store,start:d.start,end:d.end,message:withdrawalShareText(state,session.store)};
- $('prosegurSummary').textContent='Loja '+session.store+' · '+dateLabel(d.start)+' a '+dateLabel(d.end)+' · Retirada registrada: '+money(d.withdrawn);
- $('prosegurDialog').showModal();$('prosegurClose').focus()
+ window.open(CORPORATE_WITHDRAWAL_FORM,'_blank','noopener,noreferrer');
 };
-$('prosegurClose').onclick=closeProsegur;$('prosegurDialog').addEventListener('close',clearProsegur);
-$('prosegurDialog').addEventListener('click',e=>{if(e.target===$('prosegurDialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeProsegur()}});
-function attachmentInfo(input,info){const files=$(input).files;$(info).textContent=files.length?files.length+' arquivo(s) selecionado(s) · '+(Array.from(files).reduce((sum,f)=>sum+f.size,0)/1024/1024).toFixed(1)+' MB':'Nenhum arquivo selecionado.';$('prosegurStatus').textContent=''}
-$('prosegurFiles').onchange=()=>attachmentInfo('prosegurFiles','prosegurFileInfo');$('xFiles').onchange=()=>attachmentInfo('xFiles','xFileInfo');
-function downloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
-async function readOriginalImage(file){
- const url=URL.createObjectURL(file);try{const im=new Image();await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=()=>reject(Error('Não foi possível abrir a foto '+file.name));im.src=url});
- const scale=Math.min(1,2500/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*scale));c.height=Math.max(1,Math.round(im.naturalHeight*scale));const ctx=c.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);return {url:c.toDataURL('image/jpeg',.92),width:c.width,height:c.height}
- }finally{URL.revokeObjectURL(url)}
-}
-async function prepareAttachment(input,kind){
- if(preparingAttachment||!prosegurContext)return;const context=prosegurContext;preparingAttachment=true;$('prepareProsegur').disabled=$('prepareX').disabled=true;
- const status=$('prosegurStatus');status.className='';status.textContent='Preparando documento localmente…';
- try{
-  const plan=attachmentPlan($(input).files);let blob;
-  if(plan.kind==='pdf'){const f=plan.files[0],signature=new TextDecoder().decode(await f.slice(0,5).arrayBuffer());if(signature!=='%PDF-')throw Error('O arquivo selecionado não parece ser um PDF válido.');blob=f}
-  else{
-   const pdf=new window.jspdf.jsPDF({orientation:'portrait',unit:'mm',format:'a4',compress:true});
-   for(let i=0;i<plan.files.length;i++){
-    if(prosegurContext!==context)return;
-    status.textContent='Preparando página '+(i+1)+' de '+plan.files.length+'…';const img=await readOriginalImage(plan.files[i]);
-    if(i)pdf.addPage();const ratio=Math.min(194/img.width,281/img.height),w=img.width*ratio,h=img.height*ratio;
-    pdf.addImage(img.url,'JPEG',(210-w)/2,(297-h)/2,w,h,undefined,'FAST');
-   }
-   blob=pdf.output('blob');
-  }
-  if(prosegurContext!==context)return;
-  const name=kind+'_CE_'+context.store+'_'+context.start+'_'+context.end+'.pdf';downloadBlob(blob,name);status.className='positive';status.textContent='PDF preparado: '+name+'. Confira a leitura e selecione-o no formulário. Nenhum envio foi realizado.';
- }catch(e){if(prosegurContext===context){status.className='error';status.textContent=e.message||'Não foi possível preparar o PDF.'}}
- finally{preparingAttachment=false;$('prepareProsegur').disabled=$('prepareX').disabled=false}
-}
-$('prepareProsegur').onclick=()=>prepareAttachment('prosegurFiles','Comprovante_Prosegur');
-$('prepareX').onclick=()=>prepareAttachment('xFiles','Fechamentos_X');
-$('copyWithdrawal').onclick=async()=>{if(!prosegurContext)return;try{await navigator.clipboard.writeText(prosegurContext.message);$('prosegurStatus').className='positive';$('prosegurStatus').textContent='Resumo copiado. Cole nos campos correspondentes, se necessário.'}catch{$('prosegurStatus').className='error';$('prosegurStatus').textContent='Não foi possível copiar neste navegador.'}};
-function pdfReport(kind='all'){try{const pdf=new jspdf.jsPDF();let y=20;function line(s){for(const l of pdf.splitTextToSize(String(s),176)){if(y>277){pdf.addPage();y=20}pdf.text(l,17,y);y+=6}}function rows(rs){for(const r of rs)line(r.join(' | '))}pdf.setFillColor(18,61,53);pdf.rect(0,0,210,14,'F');pdf.setTextColor(18,61,53);pdf.setFontSize(16);line('FUNDO DE TROCO 360');pdf.setFontSize(11);line(kind==='fund'?'Comprovante do fundo':kind==='movement'?'Comprovante do movimento':'Relatório operacional');pdf.setTextColor(35,45,41);pdf.setFontSize(10);rows(kind==='fund'?[['Loja',session.store]]:headRows());if(kind!=='fund'){y+=5;line('MOVIMENTO');rows(movementRows());rows(denRows(state.movementCounts));if(state.countAt)line('Conferência: '+state.countAt+' | '+state.countBy);if(state.dispatch&&!state.dispatch.voided)line('Retirada: '+state.dispatch.at+' | '+state.dispatch.by)}if(kind!=='movement'){y+=5;line('FUNDO DA LOJA');rows(fundRows());rows(denRows(state.fundCounts,true));if(state.fundCountAt)line('Conferência: '+state.fundCountAt+' | '+state.fundCountBy)}if(kind==='all'){if(state.legacyCount){line('CONTAGEM CONJUNTA HISTORICA');rows(denRows(state.counts))}y+=5;line('DOCUMENTOS X');for(const r of state.records)line([r.date,r.time,'PDV '+r.pdv,money(r.amount),r.voided?'Cancelado':'Ativo'].join(' | '));y+=5;line('RANKING PDVs');for(const r of state.ranking)line('PDV '+r.pdv+' | '+money(r.amount));y+=5;line('AUDITORIA');for(const a of state.audit)line([a.at,a.by,actionNames[a.action]||a.action,a.detail].join(' | '))}for(let page=1;page<=pdf.getNumberOfPages();page++){pdf.setPage(page);pdf.setFontSize(8);pdf.setTextColor(90,110,100);pdf.text('CE '+session.store+' | Fundo de Troco 360 V2.8 | '+page+'/'+pdf.getNumberOfPages(),17,289)}pdf.save('Conferencia_'+kind+'_'+start+'_'+end+'.pdf')}catch(e){toast('Falha ao exportar PDF: '+e.message,'danger')}}
+function pdfReport(kind='all'){try{const pdf=new jspdf.jsPDF();let y=20;function line(s){for(const l of pdf.splitTextToSize(String(s),176)){if(y>277){pdf.addPage();y=20}pdf.text(l,17,y);y+=6}}function rows(rs){for(const r of rs)line(r.join(' | '))}pdf.setFillColor(18,61,53);pdf.rect(0,0,210,14,'F');pdf.setTextColor(18,61,53);pdf.setFontSize(16);line('FUNDO DE TROCO 360');pdf.setFontSize(11);line(kind==='fund'?'Comprovante do fundo':kind==='movement'?'Comprovante do movimento':'Relatório operacional');pdf.setTextColor(35,45,41);pdf.setFontSize(10);rows(kind==='fund'?[['Loja',session.store]]:headRows());if(kind!=='fund'){y+=5;line('MOVIMENTO');rows(movementRows());rows(denRows(state.movementCounts));if(state.countAt)line('Conferência: '+state.countAt+' | '+state.countBy);if(state.dispatch&&!state.dispatch.voided)line('Retirada: '+state.dispatch.at+' | '+state.dispatch.by)}if(kind!=='movement'){y+=5;line('FUNDO DA LOJA');rows(fundRows());rows(denRows(state.fundCounts,true));if(state.fundCountAt)line('Conferência: '+state.fundCountAt+' | '+state.fundCountBy)}if(kind==='all'){if(state.legacyCount){line('CONTAGEM CONJUNTA HISTORICA');rows(denRows(state.counts))}y+=5;line('DOCUMENTOS X');for(const r of state.records)line([r.date,r.time,'PDV '+r.pdv,money(r.amount),r.voided?'Cancelado':'Ativo'].join(' | '));y+=5;line('RANKING PDVs');for(const r of state.ranking)line('PDV '+r.pdv+' | '+money(r.amount));y+=5;line('AUDITORIA');for(const a of state.audit)line([a.at,a.by,actionNames[a.action]||a.action,a.detail].join(' | '))}for(let page=1;page<=pdf.getNumberOfPages();page++){pdf.setPage(page);pdf.setFontSize(8);pdf.setTextColor(90,110,100);pdf.text('CE '+session.store+' | Fundo de Troco 360 V2.8.1 | '+page+'/'+pdf.getNumberOfPages(),17,289)}pdf.save('Conferencia_'+kind+'_'+start+'_'+end+'.pdf')}catch(e){toast('Falha ao exportar PDF: '+e.message,'danger')}}
 $('pdf').onclick=()=>pdfReport();$('fundReceipt').onclick=()=>pdfReport('fund');
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false});$('install').onclick=async()=>{await installEvent?.prompt();$('install').hidden=true;installEvent=null};if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 api('me').then(enter).catch(()=>showLogin());navigate('dashboard');

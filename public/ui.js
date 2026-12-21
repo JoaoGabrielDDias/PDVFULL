@@ -63,12 +63,3 @@ export function withdrawalShareText(state,store){
  const difference=d.diff===0?'Conciliado':d.diff===null?'Não conferido':(d.diff>0?'+':'−')+money(Math.abs(d.diff))+(d.diff>0?' · Sobra':' · Falta');
  return ['FUNDO DE TROCO 360 · Controle interno','Loja '+store,'Período: '+date(d.start)+' a '+date(d.end),'Saldo esperado: '+money(d.expected),'Saldo físico: '+money(d.physical),'Resultado: '+difference,'Retirada: '+(d.withdrawn===null?'Não registrada':money(d.withdrawn)),...(d.reference?['Referência: '+d.reference]:[]),'Fundo de troco não incluído.','Resumo interno — não substitui o comprovante original da Prosegur.'].join('\n');
 }
-export function attachmentPlan(files){
- const list=Array.from(files||[]);
- if(!list.length)throw Error('Selecione pelo menos uma foto ou um PDF original.');
- if(list.length>60||list.reduce((sum,f)=>sum+Number(f.size||0),0)>150*1024*1024)throw Error('Selecione até 60 arquivos e 150 MB por conjunto.');
- const types=list.map(f=>f.type==='application/pdf'||(!f.type&&/\.pdf$/i.test(f.name))?'pdf':/^image\/(jpeg|png)$/.test(f.type)||(!f.type&&/\.(jpe?g|png)$/i.test(f.name))?'image':'invalid');
- if(types.includes('invalid'))throw Error('Utilize fotos JPEG/PNG ou arquivos PDF.');
- if(types.includes('pdf')&&list.length!==1)throw Error('Para vários PDFs ou tipos mistos, anexe os arquivos originais diretamente no formulário. Para montar um PDF, selecione somente fotos.');
- return {kind:types[0]==='pdf'?'pdf':'images',files:list};
-}

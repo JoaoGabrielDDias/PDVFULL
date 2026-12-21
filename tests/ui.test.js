@@ -74,7 +74,7 @@ test('rascunho sincronizado valida versão, período e tipo',()=>{
  assert.throws(()=>validateRestoredDraft({...d,kind:'fund',counts:[...Array(12).fill(0),1]},s,'fund'),/inválido/);
 });
 
-import {withdrawalActions,withdrawalShareText,attachmentPlan,CORPORATE_WITHDRAWAL_FORM} from '../public/ui.js';
+import {withdrawalActions,withdrawalShareText,CORPORATE_WITHDRAWAL_FORM} from '../public/ui.js';
 test('ações da retirada só liberam formulário após retirada ativa e movimento encerrado',()=>{
  const s={...state,closed:true,expected:10000,movementPhysical:10001,movementDiff:1};
  assert.deepEqual(withdrawalActions(s),{whatsapp:true,form:false});
@@ -87,11 +87,12 @@ test('ações da retirada só liberam formulário após retirada ativa e movimen
  assert.match(withdrawalShareText({...s,dispatch:{amount:10001,reference:'M1'}},'0254'),/Referência: M1/);
  assert.equal(new URL(CORPORATE_WITHDRAWAL_FORM).hostname,'docs.google.com');
 });
-test('preparação local de anexos separa PDFs originais e fotos de forma segura',()=>{
- const jpg={name:'X.jpg',type:'image/jpeg',size:100},png={name:'X2.png',type:'image/png',size:100},pdf={name:'recibo.pdf',type:'application/pdf',size:500};
- assert.equal(attachmentPlan([jpg,png]).kind,'images');assert.equal(attachmentPlan([pdf]).kind,'pdf');
- assert.throws(()=>attachmentPlan([jpg,pdf]),/tipos mistos/);
- assert.throws(()=>attachmentPlan([]),/Selecione/);
- assert.throws(()=>attachmentPlan([{name:'script.js',type:'text/javascript',size:1}]),/JPEG/);
- assert.throws(()=>attachmentPlan(Array(61).fill(jpg)),/60 arquivos/);
+test('Prosegur abre diretamente o formulário sem modal intermediário',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ const html=await readFile(new URL('../public/index.html',import.meta.url),'utf8');
+ assert.match(app,/window\.open\(CORPORATE_WITHDRAWAL_FORM,'_blank','noopener,noreferrer'\)/);
+ assert.doesNotMatch(app,/prosegurDialog|prepareAttachment/);
+ assert.doesNotMatch(html,/id="prosegurDialog"/);
+ assert.equal(CORPORATE_WITHDRAWAL_FORM,'https://docs.google.com/forms/d/e/1FAIpQLSdMb0HMBEL5IQbJ8F_HS1n4BbxicaaYEcG6OmB_oxaCevFu9Q/viewform');
 });
