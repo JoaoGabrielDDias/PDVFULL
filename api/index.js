@@ -1,7 +1,8 @@
 import {MongoClient} from 'mongodb';
 import {createHmac,timingSafeEqual,randomUUID,createHash} from 'node:crypto';
 import {fromWeeks,view,periodHistory,updateLedger,activeCycle,fundHistory,localDay} from '../lib/ledger.js';
-let conn;const memory=new Map(),attempts=new Map();
+import {validateDraft} from '../lib/drafts.js';
+let conn;const memory=new Map(),attempts=new Map(),draftMemory=new Map();
 const demo=()=>process.env.APP_DEMO==='1'&&!process.env.VERCEL&&process.env.NODE_ENV!=='production';
 async function db(){if(!conn)conn=new MongoClient(process.env.MONGODB_URI).connect().catch(e=>{conn=null;throw e});return (await conn).db(process.env.MONGODB_DB||'fundo_troco_360')}
 const safe=(a,b)=>{const x=createHash('sha256').update(String(a)).digest(),y=createHash('sha256').update(String(b)).digest();return timingSafeEqual(x,y)};
@@ -46,6 +47,21 @@ if(action==='image'&&req.method==='GET'){
  if(!r?.legacyWeek||!r.hasImage)return send(200,{image:null});
  const w=await (await db()).collection('weeks').findOne({_id:store()+':'+r.legacyWeek});
  return send(200,{image:w?.records.find(x=>x.id===r.id)?.image||null});
+}
+if(action==='draft_get'||action==='draft_save'){
+ const kind=String(req.method==='GET'?url.searchParams.get('kind'):b.kind);
+ if(!['total','fund'].includes(kind))throw fail('Tipo de rascunho inválido.');
+ const id=store()+':'+createHash('sha256').update(user).digest('hex')+':'+kind;
+ const c=demo()?null:(await db()).collection('cash_drafts_v1');
+ const existing=demo()?draftMemory.get(id):await c.findOne({_id:id});
+ if(action==='draft_get'&&req.method==='GET')return send(200,{draft:existing?{...existing,_id:undefined}:null});
+ if(action!=='draft_save'||req.method!=='POST')throw fail('Método inválido.',405);
+ if((existing?.revision||null)!==(b.expectedRevision||null))throw fail('O rascunho foi alterado em outro dispositivo. Consulte novamente.',409);
+ const doc={_id:id,...validateDraft(await ledger(),b,user),revision:randomUUID()};
+ if(demo()){if((draftMemory.get(id)?.revision||null)!==(existing?.revision||null))throw fail('O rascunho mudou em outro dispositivo.',409);draftMemory.set(id,doc);}
+ else if(existing){const result=await c.replaceOne({_id:id,revision:existing.revision},doc);if(!result.matchedCount)throw fail('O rascunho mudou em outro dispositivo.',409);}
+ else{try{await c.insertOne(doc)}catch(e){if(e.code===11000)throw fail('Outro dispositivo salvou um rascunho. Consulte novamente.',409);throw e}}
+ return send(200,{draft:{...doc,_id:undefined}});
 }
 const l=await ledger();
 if(action==='backup'&&req.method==='GET')return send(200,{format:'ft360-ledger-v2',exportedAt:new Date().toISOString(),store:store(),ledger:l});

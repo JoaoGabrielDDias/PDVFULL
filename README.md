@@ -1,4 +1,4 @@
-# FUNDO DE TROCO 360 — V2.6 Mobile Experience Edition
+# FUNDO DE TROCO 360 — V2.7 Smart Operation Edition
 
 Sistema responsivo de conciliação do fechamento X com contagem física do fundo de troco. Código fonte em HTML, CSS e JavaScript, API Node.js, MongoDB Atlas, Vercel, Chart.js, jsPDF, ExcelJS e PWA.
 
@@ -114,3 +114,13 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 - Busca instantânea por PDV e filtros por data, hoje, zerados e cancelados. A soma filtrada é informativa; não substitui a regra financeira do ciclo.
 - Atalhos flutuantes, gesto de atualização da visão geral, restauração de rolagem ao voltar, indicador da última disponibilidade do servidor e vibração breve após registro rápido quando compatível.
 - Mantém o login, a coleção MongoDB e as regras de cálculo da V2.5; não modifica registros anteriores. O registro rápido não é salvo até confirmação do servidor.
+
+## V2.7 — Smart Operation Edition
+- Sessão rápida de X: resumo dos lançamentos confirmados nessa sessão, soma informativa, opção de limpar apenas o resumo.
+- Modo foco na contagem, com total e resultado em cabeçalho fixo; saída e acesso ao resumo da conferência.
+- Assistente de fechamento em quatro etapas, validação da contagem salva e da justificativa, confirmação de separação do fundo e encerramento explícito pela API.
+- Comprovante de ciclo encerrado em PNG e PDF; compartilhamento nativo de imagem quando suportado, download como alternativa. A retirada só aparece como confirmada se registrada.
+- Modo privacidade visual (não é bloqueio de acesso), preferências de dashboard, oito PDVs favoritos e tema automático local.
+- Histórico de malotes e filtro de auditoria do período selecionado, preservando registro anterior.
+- Rascunhos de movimento e fundo na coleção separada cash_drafts_v1: salvar/restaurar explicitamente, um rascunho por tipo, loja e login. Validação de versão do ledger e revisão do rascunho evita sobreposição ou restauração de dados desatualizados. Nenhuma alteração de saldo até salvar conferência. A coleção é criada no primeiro uso.
+- Login único, coleção movement_ledger_v2 e dados existentes preservados.

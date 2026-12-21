@@ -5,9 +5,16 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  const url='http://127.0.0.1:'+server.address().port+'/api/index';let cookie='';
  const req=async(action,body,query='')=>{const r=await fetch(url+'?action='+action+query,{method:body===undefined?'GET':'POST',headers:{cookie,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')}};
  try{
- assert.equal((await req('me')).status,401);assert.equal((await req('backup')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
+ assert.equal((await req('me')).status,401);assert.equal((await req('backup')).status,401);assert.equal((await req('draft_get',undefined,'&kind=total')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
  const a='2026-12-06',b='2026-12-19',q='&start='+a+'&end='+b;
  let s=(await req('state',undefined,q)).data;assert.equal(s.fund,48000);assert.equal(s.movement,0);assert.equal(s.expected,0);
+ const draftBody={kind:'total',start:a,end:b,version:s.version,counts:Array(13).fill(0),reason:'Teste',expectedRevision:null};
+ const first=await req('draft_save',draftBody);assert.equal(first.status,200);
+ assert.equal((await req('draft_get',undefined,'&kind=total')).data.draft.revision,first.data.draft.revision);
+ assert.equal((await req('draft_save',draftBody)).status,409);
+ const second=await req('draft_save',{...draftBody,expectedRevision:first.data.draft.revision,reason:'Alterado'});
+ assert.equal(second.status,200);assert.equal(second.data.draft.reason,'Alterado');assert.equal((await req('state',undefined,q)).data.version,s.version);
+
  const change=async(action,data)=>{const r=await req(action,{...data,start:a,end:b,version:s.version});if(r.status===200)s=r.data;return r};
  const r={date:'2026-12-06',time:'10:00',pdv:'003',amount:10000};assert.equal((await change('record',r)).status,200);
  assert.equal((await change('record',r)).status,409);

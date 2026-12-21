@@ -50,3 +50,26 @@ test('registro rápido aceita zero, preserva PDV e identifica duplicidade normal
  assert.throws(()=>validateQuickRecord({...s,locked:[{start:'2026-12-21',end:'2026-12-21'}]},input,true),/encerrado/);
  assert.throws(()=>validateQuickRecord(s,{...input,date:'2026-12-19'},true),/período/);
 });
+
+import {closingReadiness,receiptData,validateRestoredDraft} from '../public/ui.js';
+test('assistente exige conferência salva, justificativa e ciclo aberto',()=>{
+ const s={...state,version:1,movementCounts:[1],movementDiff:10,countReason:''};
+ assert.deepEqual(closingReadiness(s,{today:'2026-12-21'}),{allowed:true,counted:true,justified:false});
+ assert.equal(closingReadiness({...s,countReason:'Revisado'},{today:'2026-12-21'}).justified,true);
+ assert.equal(closingReadiness(s,{dirty:true,today:'2026-12-21'}).counted,false);
+ assert.equal(closingReadiness({...s,closed:true},{today:'2026-12-21'}).allowed,false);
+});
+test('comprovante diferencia saldo físico de retirada e não presume envio',()=>{
+ const s={...state,closed:true,expected:10000,movementPhysical:10001,movementDiff:1};
+ assert.equal(receiptData(s).withdrawn,null);
+ assert.equal(receiptData({...s,dispatch:{amount:10001,reference:'M1'}}).withdrawn,10001);
+ assert.equal(receiptData({...s,dispatch:{amount:10001,voided:true}}).withdrawn,null);
+ assert.throws(()=>receiptData({...s,closed:false}),/encerrado/);
+});
+test('rascunho sincronizado valida versão, período e tipo',()=>{
+ const s={...state,version:8},d={kind:'total',start:s.start,end:s.end,version:8,counts:Array(13).fill(0)};
+ assert.equal(validateRestoredDraft(d,s,'total'),d);
+ assert.throws(()=>validateRestoredDraft({...d,version:7},s,'total'),/anterior/);
+ assert.throws(()=>validateRestoredDraft({...d,start:'2026-12-19'},s,'total'),/outro período/);
+ assert.throws(()=>validateRestoredDraft({...d,kind:'fund',counts:[...Array(12).fill(0),1]},s,'fund'),/inválido/);
+});
