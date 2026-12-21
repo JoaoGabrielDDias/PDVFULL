@@ -1,4 +1,4 @@
-# FUNDO DE TROCO 360 — V2.2 Controle de Caixa
+# FUNDO DE TROCO 360 — V2.3 Controle de Caixa
 
 Sistema responsivo de conciliação do fechamento X com contagem física do fundo de troco. Código fonte em HTML, CSS e JavaScript, API Node.js, MongoDB Atlas, Vercel, Chart.js, jsPDF, ExcelJS e PWA.
 
@@ -41,7 +41,7 @@ Crie um repositório privado e vazio no GitHub. Na pasta do projeto execute:
 ```bash
 git init
 git add .
-git commit -m "Fundo de Troco 360 V2.2"
+git commit -m "Fundo de Troco 360 V2.3"
 git branch -M main
 git remote add origin https://github.com/SEU_USUARIO/SEU_REPOSITORIO.git
 git push -u origin main
@@ -49,11 +49,11 @@ git push -u origin main
 
 Na Vercel: New Project → importe o repositório → Framework Preset Other → adicione as 6 variáveis de ambiente acima → Deploy. A configuração está em `vercel.json`: build `npm run build`, saída `public`, função `/api/index`. Dependências de gráficos e relatórios são copiadas durante o build; não versionar `node_modules`, `public/vendor`, nem `.env`. Depois de mudar as variáveis, faça novo deploy. O aplicativo exige HTTPS para a experiência de instalação/PWA no celular.
 
-## 4. Operação V2.2
+## 4. Operação V2.3
 
 - O registro é manual: informe data, PDV numérico e valor (zero também é válido). O horário é preenchido automaticamente e pode ser ajustado. Não há scanner, câmera ou Tesseract.
-- **Períodos personalizados**: selecione início e fim (até 366 dias), inclusive entre semanas, por exemplo 06/12 a 19/12. A data do movimento deve estar dentro do intervalo. Um mesmo lançamento aparece em todos os intervalos que contêm sua data, sem cópia ou duplicação. O histórico lista os últimos 150 períodos em que houve alguma operação.
-- **Fundo de caixa**: inicia em R$ 480,00, configurável para a loja, separado do movimento. A alteração afeta períodos abertos, invalida somente as conferências abertas do fundo e é auditada. Períodos encerrados preservam o fundo utilizado ao fechar.
+- **Ciclo automático**: inicia no dia seguinte ao último encerramento e termina na data atual de São Paulo. Sem encerramento anterior, inicia na primeira data aberta existente ou hoje. Ao encerrar, a interface abre o próximo ciclo; o último movimento permanece no dashboard. O dia final atualiza na virada do dia. O período personalizado continua disponível (até 366 dias). Registros de ciclos encerrados ficam fora das consultas abertas; não se pode conferir/encerrar períodos sobrepostos. Lançamentos anteriores não encerrados continuam acessíveis em datas personalizadas.
+- **Fundo permanente**: começa com R$ 480,00, editável. A última conferência permanece independente do intervalo, inclusive após fechamento. Mudar a meta mantém a contagem anterior e compara ao novo alvo; cada nova conferência grava data, responsável, composição, meta na data e justificativa. O histórico reúne os registros globais novos e as últimas conferências antigas com data disponível.
 - **Conferências independentes**: conte apenas o dinheiro a enviar no movimento; saldo esperado = total das X + ajuste autorizado (se houver). Em outra central conte apenas a reserva do fundo; saldo esperado = fundo configurado. Não há soma ou subtração cruzada. Sobra é verde, falta vermelha. As duas contagens exigem justificativa se divergentes.
 - Soma diária: soma todos os fechamentos independentes. Progressivo: soma apenas o último X de cada PDV dentro do intervalo; use somente se os valores do caixa acumularem desde o início desse intervalo sem reinício.
 - Pode editar um lançamento com justificativa, ou cancelá-lo. O mesmo PDV + data + horário é bloqueado; o mesmo valor no mesmo PDV e dia em horário diferente exige confirmação.
@@ -62,7 +62,7 @@ Na Vercel: New Project → importe o repositório → Framework Preset Other →
 
 ## 5. Atualização e dados existentes
 
-Mantenha o mesmo MongoDB, código da loja e variáveis de ambiente. A primeira chamada autenticada cria a coleção `movement_ledger_v2` com os registros e metadados da coleção antiga `weeks`. A original permanece intacta, incluindo as imagens históricas. Não há novas imagens. Os fechamentos antigos encerrados mantêm a regra original (fundo 0), pois o fundo não fazia parte dos cálculos anteriores; as contagens conjuntas antigas em aberto não são reutilizadas como movimento. Ajustes e modalidades antigas são mantidos no intervalo semanal original; ao consultar um intervalo personalizado, configure seus ajustes próprios, evitando duplicidade de saldo. A API antiga de escrita fica desativada após a atualização: feche abas/PWA antigas e carregue a V2.2.
+Mantenha o mesmo MongoDB, código da loja e variáveis de ambiente. A primeira chamada autenticada cria a coleção `movement_ledger_v2` com os registros e metadados da coleção antiga `weeks`. A original permanece intacta, incluindo as imagens históricas. Não há novas imagens. Os fechamentos antigos encerrados mantêm a regra original (fundo 0), pois o fundo não fazia parte dos cálculos anteriores; as contagens conjuntas antigas em aberto não são reutilizadas como movimento. Ajustes e modalidades antigas são mantidos no intervalo semanal original; ao consultar um intervalo personalizado, configure seus ajustes próprios, evitando duplicidade de saldo. A API antiga de escrita fica desativada após a atualização: feche abas/PWA antigas e carregue a V2.3.
 
 O armazenamento usa um documento de movimento por loja, com controle de versão otimista, limite de 25.000 registros e limite preventivo de 13 MiB. Para volumes maiores, arquive períodos e migre para coleções separadas. Faça backup do banco antes da atualização. A auditoria é da aplicação, não inviolável pelo administrador do banco.
 
@@ -88,4 +88,4 @@ Não se destinam a impressão ou reprodução física de dinheiro. Não autentic
 - tests/: testes Node.
 
 
-A V2.2 usa a mesma coleção movement_ledger_v2. Os campos antigos de contagem conjunta são preservados; períodos abertos requerem nova contagem exclusiva do movimento. Em períodos históricos encerrados V2.1 com as duas contagens compatíveis, o movimento histórico é apresentado pela diferença já validada entre elas, sem alterar dados antigos. Sem divisão confiável, mostra apenas a contagem histórica. Fechar movimento não exige contagem do fundo; a retirada é registro manual posterior ao encerramento, não transferência. Cancelar registro de retirada não estorna dinheiro físico. A sugestão de troco escala uma composição de referência e não altera quantidades reais.
+A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries; as contagens antigas dos períodos permanecem intactas. O histórico de movimento possui cartões com filtros e detalhes. Os campos antigos de contagem conjunta são preservados; períodos abertos requerem nova contagem exclusiva do movimento. Em períodos históricos encerrados V2.1 com as duas contagens compatíveis, o movimento histórico é apresentado pela diferença já validada entre elas, sem alterar dados antigos. Sem divisão confiável, mostra apenas a contagem histórica. Fechar movimento não exige contagem do fundo; a retirada é registro manual posterior ao encerramento, não transferência. Cancelar registro de retirada não estorna dinheiro físico. A sugestão de troco escala uma composição de referência e não altera quantidades reais.

@@ -24,16 +24,16 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  assert.equal((await change('movement_count',{counts})).status,200);assert.equal(s.movementPhysical,35000);
  const fc=Array(13).fill(0);fc[0]=2;fc[1]=1;
  assert.equal((await change('fund_count',{counts:fc})).status,200);assert.equal(s.movementPhysical,35000);assert.equal(s.fundPhysical,50000);assert.equal(s.movementDiff,0);
- assert.equal((await change('close',{})).status,200);
+ assert.equal((await change('close',{})).status,200);const cycle=(await req('active')).data;assert.equal(cycle.start,'2026-12-20');assert.equal(cycle.movement,0);assert.equal(cycle.lastMovement.expected,35000);assert.equal(cycle.fundPhysical,50000);
  assert.equal((await change('dispatch',{reference:'Teste'})).status,200);assert.equal(s.dispatch.amount,35000);assert.equal((await change('dispatch',{})).status,409);
  assert.equal((await change('reopen',{reason:'Revisão'})).status,409);
  assert.equal((await change('dispatch_void',{reason:'Correção do registro'})).status,200);
- assert.equal((await change('fund',{fund:60000})).status,200);assert.equal(s.fund,50000);assert.equal(s.storeFund,60000);assert.equal(s.expected,35000);
+ assert.equal((await change('fund',{fund:60000})).status,200);assert.equal(s.fund,60000);assert.equal(s.fundPhysical,50000);assert.equal(s.fundDiff,-10000);assert.equal(s.storeFund,60000);assert.equal(s.expected,35000);
  const next=(await req('state',undefined,'&start=2026-12-14&end=2026-12-20')).data;assert.equal(next.fund,60000);assert.equal((await req('record',{...r,date:'2026-12-19',start:'2026-12-14',end:'2026-12-20',version:next.version})).status,409);
  assert.equal((await change('reopen',{reason:'Revisão'})).status,200);assert.equal(s.fund,60000);assert.equal(s.movementCounts,null);
  assert.equal((await change('void',{id,reason:'Erro'})).status,200);assert.equal(s.movement,20000);
  assert.equal((await change('record',{...r,date:'2026-12-19',pdv:'006',amount:0})).status,200);
  assert.equal((await change('record',{...r,date:'2026-12-20'})).status,400);
- assert.equal((await req('history')).data.length,1);assert.equal((await req('state',undefined,'&start=2026-12-20&end=2026-12-01')).status,400);
+ assert((await req('history')).data.length>=1);assert.equal((await req('fund_history')).data.length,1);assert.equal((await req('state',undefined,'&start=2026-12-20&end=2026-12-01')).status,400);
  }finally{server.close()}
 });

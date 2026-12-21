@@ -1,6 +1,6 @@
 import {MongoClient} from 'mongodb';
 import {createHmac,timingSafeEqual,randomUUID,createHash} from 'node:crypto';
-import {fromWeeks,view,periodHistory,updateLedger} from '../lib/ledger.js';
+import {fromWeeks,view,periodHistory,updateLedger,activeCycle,fundHistory,localDay} from '../lib/ledger.js';
 let conn;const memory=new Map(),attempts=new Map();
 const demo=()=>process.env.APP_DEMO==='1'&&!process.env.VERCEL&&process.env.NODE_ENV!=='production';
 async function db(){if(!conn)conn=new MongoClient(process.env.MONGODB_URI).connect().catch(e=>{conn=null;throw e});return (await conn).db(process.env.MONGODB_DB||'fundo_troco_360')}
@@ -49,12 +49,19 @@ if(action==='image'&&req.method==='GET'){
 }
 const l=await ledger();
 if(action==='history'&&req.method==='GET')return send(200,periodHistory(l));
+if(action==='fund_history'&&req.method==='GET')return send(200,fundHistory(l));
+if(action==='active'&&req.method==='GET'){const c=activeCycle(l);return send(200,view(l,c.start,c.end,{automatic:true}));}
 const start=String(url.searchParams.get('start')||b.start||''),end=String(url.searchParams.get('end')||b.end||'');
 if(!start||!end)throw fail('Atualize o aplicativo para utilizar períodos personalizados.',409);
 if(action==='state'&&req.method==='GET')return send(200,view(l,start,end));
 if(req.method!=='POST')throw fail('Método inválido.',405);
+if(b.automatic===true&&!['fund','fund_count','dispatch','dispatch_void','reopen'].includes(action)){
+ const c=activeCycle(l);if(c.start!==start||c.end!==end)throw fail('O ciclo atual mudou. Atualize o período antes de registrar.',409);
+ if(c.waiting)throw fail('O próximo ciclo começa em '+c.start+'.',409);
+}
+if(action==='close'&&end>localDay())throw fail('Não é possível encerrar datas futuras.');
 const old=l.version;
 updateLedger(l,start,end,action,b,user);
 if(l.version!==old)await persist(l,old);
-return send(200,view(l,start,end));
+return send(200,view(l,start,end,{automatic:b.automatic===true}));
 }catch(e){if(!e.status)console.error(e.message);return send(e.status||400,{error:e.status?e.message:(e.name==='MongoServerError'||e.name==='MongoServerSelectionError'?'Banco de dados indisponível.':e.message?.includes('Quantidades')?e.message:'Não foi possível processar a solicitação.')})}}
