@@ -1,4 +1,4 @@
-import {money,cents,validDate,samePDV} from './core.js?v=2.9';
+import {money,cents,validDate,samePDV} from './core.js?v=3.0';
 // The inbox describes the current selected period and the independent store fund.
 // Reading an item only changes the local display, never a ledger or audit entry.
 export function notificationItems(state,automatic){

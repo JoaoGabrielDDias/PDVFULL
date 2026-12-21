@@ -77,3 +77,14 @@ test('lote de X é atômico, respeita duplicidade, auditoria, versão e ciclos e
  assert.throws(()=>batch([{...r,pdv:'104'}]),/encerrado/);
  assert.equal(view(l,a,b).fund,48000);
 });
+
+import {searchLedger} from '../lib/ledger.js';
+test('pesquisa global limita resultados e não modifica o ledger',()=>{
+ const l=fromWeeks('0254',[]);l.records=Array.from({length:35},(_,i)=>({id:String(i),pdv:'0121',date:'2026-12-21',time:'10:00',amount:i,voided:i===0}));
+ const before=structuredClone(l),r=searchLedger(l,'PDV 121','2026-12-21');
+ assert.equal(r.records.length,30);assert.equal(r.truncated,true);assert.equal(r.records[0].start,'2026-12-21');
+ assert.equal(searchLedger(l,'21/12/2026','2026-12-21').records.length,30);
+ assert.equal(searchLedger(l,'2026-12-99').records.length,0);
+ assert.equal(searchLedger(l,'<script>').records.length,0);
+ assert.deepEqual(l,before);
+});

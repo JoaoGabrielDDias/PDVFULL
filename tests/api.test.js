@@ -5,7 +5,7 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  const url='http://127.0.0.1:'+server.address().port+'/api/index';let cookie='';
  const req=async(action,body,query='')=>{const r=await fetch(url+'?action='+action+query,{method:body===undefined?'GET':'POST',headers:{cookie,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')}};
  try{
- assert.equal((await req('me')).status,401);assert.equal((await req('receipt_pending')).status,401);assert.equal((await req('backup')).status,401);assert.equal((await req('draft_get',undefined,'&kind=total')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
+ assert.equal((await req('me')).status,401);assert.equal((await req('search',undefined,'&q=003')).status,401);assert.equal((await req('receipt_pending')).status,401);assert.equal((await req('backup')).status,401);assert.equal((await req('draft_get',undefined,'&kind=total')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
  const a='2026-12-06',b='2026-12-19',q='&start='+a+'&end='+b;
  let s=(await req('state',undefined,q)).data;assert.equal(s.fund,48000);assert.equal(s.movement,0);assert.equal(s.expected,0);
  const draftBody={kind:'total',start:a,end:b,version:s.version,counts:Array(13).fill(0),reason:'Teste',expectedRevision:null};
@@ -32,6 +32,9 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  const fc=Array(13).fill(0);fc[0]=2;fc[1]=1;
  assert.equal((await change('fund_count',{counts:fc})).status,200);assert.equal(s.movementPhysical,35000);assert.equal(s.fundPhysical,50000);assert.equal(s.movementDiff,0);
  assert.equal((await change('close',{})).status,200);const cycle=(await req('active')).data;assert.equal(cycle.start,'2026-12-20');assert.equal(cycle.movement,0);assert.equal(cycle.lastMovement.expected,35000);assert.equal(cycle.fundPhysical,50000);
+ const search=(await req('search',undefined,'&q=PDV%203')).data;assert.equal(search.records.length,1);assert.equal(search.records[0].pdv,'003');assert.equal(search.records[0].start,a);assert.equal(search.records[0].end,b);
+ const byDate=(await req('search',undefined,'&q=19%2F12%2F2026')).data;assert.equal(byDate.records.length,1);assert.equal(byDate.periods[0].start,a);
+ assert.equal((await req('state',undefined,q)).data.version,s.version);
  assert.equal((await change('dispatch',{reference:'Teste'})).status,200);assert.equal(s.dispatch.amount,35000);assert.equal((await change('dispatch',{})).status,409);
  const pending=(await req('receipt_pending')).data.pending;assert.equal(pending.length,1);assert.equal(pending[0].amount,35000);
  const confirm={start:'2026-12-20',end:'2026-12-20',targetStart:a,targetEnd:b,dispatchKey:pending[0].key,version:s.version};

@@ -140,3 +140,10 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 - Pendências de comprovante por retirada ativa, inclusive registros antigos. A confirmação manual é persistida junto à retirada, com data, usuário e auditoria; cancelar a retirada remove a pendência e uma nova retirada recebe identidade própria. Não confirma envio real ao Google.
 - Lembrete a partir da primeira segunda-feira da retirada, repetido de cinco em cinco horas no dispositivo enquanto houver pendência e o app estiver acessível. Adiamento local; confirmação sincronizada entre dispositivos mediante consulta ao servidor. Sem notificações push com app fechado. 
 - Linha do tempo do último fechamento, alerta no dashboard, nova disposição responsiva, menu compacto para desktop e feedback visual. Nenhuma mudança nos cálculos ou valores. A versão do ledger avança após confirmação, como nas demais ações auditadas.
+
+## V3.0 — Smart Interaction Edition
+- Central de ações rápidas em grade, painel inferior no mobile e popover no desktop. A ação Comprovantes abre a pendência manual mais antiga, ou os detalhes do último ciclo encerrado.
+- Registro contínuo por padrão, prévia de zero/possível duplicidade, resumo de sessão e confirmação pela API. Não salva automaticamente.
+- Histórico expansível com saldo físico, esperado, status de envio e retirada. Pesquisa global de funções e, por número de PDV ou data completa (DD/MM/AAAA ou AAAA-MM-DD), consulta autenticada à loja, limitada a 30 registros recentes e 10 ciclos correspondentes. Nenhuma alteração de saldos.
+- Atalhos Ctrl/Cmd+K (busca), Alt+X (registro rápido), Alt+V (voltar); não interrompem campos de edição, diálogos ou privacidade. Indicador de processamento, animação de carregamento, ajustes de contraste e responsividade com redução de movimento.
+- Dados, login, confirmação Prosegur, auditoria e lógica financeira preservados.
