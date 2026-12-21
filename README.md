@@ -1,4 +1,4 @@
-# FUNDO DE TROCO 360 — V2.4 Smart Control Edition
+# FUNDO DE TROCO 360 — V2.5 Premium Experience Edition
 
 Sistema responsivo de conciliação do fechamento X com contagem física do fundo de troco. Código fonte em HTML, CSS e JavaScript, API Node.js, MongoDB Atlas, Vercel, Chart.js, jsPDF, ExcelJS e PWA.
 
@@ -99,3 +99,10 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 - Alertas de conciliação, checklist antes do fechamento, comparação de ciclos encerrados pelo total das X, avisos orientativos de composição do fundo.
 - Backup JSON autenticado do ledger da loja; não inclui variáveis de ambiente, senhas ou fotos legadas da coleção antiga. Não há restauração automática. Guarde de forma privada.
 - Login único e coleção MongoDB existentes preservados. Sem migração destrutiva. PWA atualiza o cache para 2.4.
+
+## V2.5 — Premium Experience Edition
+- Visão geral simplificada; registros recentes, ranking de PDV e controle diário em seções expansíveis.
+- Central de notificações no sino: reflete o período selecionado, o fundo permanente e o último movimento encerrado. Leitura local por navegador/usuário; marcar como lida não resolve a pendência nem altera o MongoDB.
+- Confirmações e justificativas em diálogos acessíveis, com resumo de valores, ESC, botão de voltar e toque externo para cancelar sem executar.
+- Feedback visual de gravação e mensagens de sucesso/erro, bloqueio de interações durante mutações, suporte a tema escuro e preferência de movimento reduzido.
+- As regras de negócio, banco, login único e registros anteriores são mantidos. O navegador ainda gerencia o aviso nativo de sair com rascunhos e a instalação PWA.
