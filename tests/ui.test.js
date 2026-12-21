@@ -96,3 +96,21 @@ test('Prosegur abre diretamente o formulário sem modal intermediário',async()=
  assert.doesNotMatch(html,/id="prosegurDialog"/);
  assert.equal(CORPORATE_WITHDRAWAL_FORM,'https://docs.google.com/forms/d/e/1FAIpQLSdMb0HMBEL5IQbJ8F_HS1n4BbxicaaYEcG6OmB_oxaCevFu9Q/viewform');
 });
+
+import {reminderDue,REMINDER_DELAY,movementSteps} from '../public/ui.js';
+test('lembrete começa segunda em horário de São Paulo e respeita adiamento de 5h',()=>{
+ const r={at:'2026-12-19T20:00:00Z'};
+ const monday=Date.parse('2026-12-21T03:00:00Z');
+ assert.equal(reminderDue(r,monday-1),false);
+ assert.equal(reminderDue(r,monday),true);
+ assert.equal(reminderDue(r,monday+REMINDER_DELAY-1,monday+REMINDER_DELAY),false);
+ assert.equal(reminderDue(r,monday+REMINDER_DELAY,monday+REMINDER_DELAY),true);
+ assert.equal(reminderDue(r,Date.parse('2026-12-22T14:00:00Z')),true);
+});
+test('linha do tempo e notificações distinguem retirada de confirmação',()=>{
+ const r={start:'2026-12-06',end:'2026-12-19',key:'old',amount:100,at:'2026-12-19T20:00:00Z'};
+ const m={records:2,closed:true,movementPhysical:100,dispatch:{amount:100}};
+ assert.equal(movementSteps(m).filter(s=>s.done).length,3);
+ assert.equal(movementSteps({...m,dispatch:{...m.dispatch,receiptConfirmedAt:'2026-12-21'}}).filter(s=>s.done).length,4);
+ assert.equal(notificationItems({...state,pendingReceipts:[r]},true).filter(n=>n.destination==='receipt').length,1);
+});

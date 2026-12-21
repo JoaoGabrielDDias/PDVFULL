@@ -1,6 +1,6 @@
 import {MongoClient} from 'mongodb';
 import {createHmac,timingSafeEqual,randomUUID,createHash} from 'node:crypto';
-import {fromWeeks,view,periodHistory,updateLedger,activeCycle,fundHistory,localDay} from '../lib/ledger.js';
+import {fromWeeks,view,periodHistory,updateLedger,activeCycle,fundHistory,localDay,pendingReceipts,receiptStatuses} from '../lib/ledger.js';
 import {validateDraft} from '../lib/drafts.js';
 let conn;const memory=new Map(),attempts=new Map(),draftMemory=new Map();
 const demo=()=>process.env.APP_DEMO==='1'&&!process.env.VERCEL&&process.env.NODE_ENV!=='production';
@@ -64,6 +64,15 @@ if(action==='draft_get'||action==='draft_save'){
  return send(200,{draft:{...doc,_id:undefined}});
 }
 const l=await ledger();
+if(action==='receipt_pending'&&req.method==='GET')return send(200,{pending:pendingReceipts(l),statuses:receiptStatuses(l)});
+if(action==='receipt_confirm'&&req.method==='POST'){
+ const start=String(b.start||''),end=String(b.end||''),old=l.version;
+ // Valida o período exibido antes da gravação, sem criar períodos.
+ view(l,start,end);
+ updateLedger(l,String(b.targetStart||''),String(b.targetEnd||''),'dispatch_confirm',{version:b.version,dispatchKey:b.dispatchKey},user);
+ if(l.version!==old)await persist(l,old);
+ return send(200,view(l,start,end,{automatic:b.automatic===true}));
+}
 if(action==='backup'&&req.method==='GET')return send(200,{format:'ft360-ledger-v2',exportedAt:new Date().toISOString(),store:store(),ledger:l});
 if(action==='history'&&req.method==='GET')return send(200,periodHistory(l));
 if(action==='fund_history'&&req.method==='GET')return send(200,fundHistory(l));

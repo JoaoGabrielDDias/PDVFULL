@@ -1,11 +1,11 @@
-import {DEN,money,cents,weekOf,addDays,totals,countTotal,samePDV,validDate,suggestFund} from './core.js?v=2.8.1';
-import {notificationItems,filterCashRecords,validateQuickRecord,closingReadiness,receiptData,validateRestoredDraft,withdrawalActions,withdrawalShareText,CORPORATE_WITHDRAWAL_FORM} from './ui.js?v=2.8.1';
+import {DEN,money,cents,weekOf,addDays,totals,countTotal,samePDV,validDate,suggestFund} from './core.js?v=2.9';
+import {notificationItems,filterCashRecords,validateQuickRecord,closingReadiness,receiptData,validateRestoredDraft,withdrawalActions,withdrawalShareText,CORPORATE_WITHDRAWAL_FORM,reminderDue,REMINDER_DELAY,movementSteps} from './ui.js?v=2.9';
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateLabel=s=>s.split('-').reverse().join('/');
 let start=weekOf(today()),end=addDays(start,6),state,session,automatic=true,loadedDay='',historyData=[],page='dashboard',pageTrail=[],chart,counts=DEN.map(()=>0),fundCounts=DEN.map(()=>0),dirtyTotal=false,dirtyFund=false,editing=null,busy=false,installEvent,toastTimer;
 const nowTime=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
-const actionNames={record:'Registro X',edit:'Correção',fund:'Fundo de caixa',void:'Cancelamento',settings:'Configuração',count:'Conferência antiga',movement_count:'Conferência do movimento',dispatch:'Retirada registrada',dispatch_void:'Cancelamento da retirada',fund_count:'Conferência do fundo',close:'Fechamento',reopen:'Reabertura'};
+const actionNames={record:'Registro X',edit:'Correção',fund:'Fundo de caixa',void:'Cancelamento',settings:'Configuração',count:'Conferência antiga',movement_count:'Conferência do movimento',dispatch:'Retirada registrada',dispatch_void:'Cancelamento da retirada',dispatch_confirm:'Envio de comprovante confirmado',fund_count:'Conferência do fundo',close:'Fechamento',reopen:'Reabertura'};
 const fmtInput=n=>(n/100).toFixed(2).replace('.',',');
 const expected=()=>state.expected;
 const diffClass=n=>n===null?'':n>=0?'positive':'negative';
@@ -46,8 +46,8 @@ async function api(action,body,params={}){
  catch(e){connectionStatus(navigator.onLine?'error':'offline');throw Error('Não foi possível acessar o servidor. Verifique a conexão e consulte os registros antes de tentar novamente.')}
  if(!r.ok){if(r.status===401&&action!=='login'&&action!=='me')showLogin();throw Error(d.error||'Erro na solicitação')}return d
 }
-function showLogin(){closeNotifications();closeQuick();setFloating(false);setPrivacy(false);exitFocus();closeWizard();closeReceipt();quickContext='';sessionEntries=[];favoritePDVs=[];if(mobileMenu.matches)setMenu(false,{focus:false});dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
-async function enter(s){session=s;readKeys=loadReadKeys();loadPreferences();$('login').hidden=true;$('app').hidden=false;$('identity').textContent=s.user+' · Loja '+s.store;$('store').textContent='LOJA '+s.store;$('demoBanner').hidden=!s.demo;await loadAuto()}
+function showLogin(){clearReminder();closeNotifications();closeQuick();setFloating(false);setPrivacy(false);exitFocus();closeWizard();closeReceipt();quickContext='';sessionEntries=[];favoritePDVs=[];if(mobileMenu.matches)setMenu(false,{focus:false});dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
+async function enter(s){session=s;readKeys=loadReadKeys();loadPreferences();$('login').hidden=true;$('app').hidden=false;$('identity').textContent=s.user+' · Loja '+s.store;$('store').textContent='LOJA '+s.store;$('demoBanner').hidden=!s.demo;await loadAuto();await pollReminders(true)}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('button[type=submit],button');if(submit.disabled)return;submit.disabled=true;const f=new FormData(e.currentTarget);$('loginError').textContent='';try{await enter(await api('login',{user:f.get('user'),password:f.get('password')}))}catch(e){$('loginError').textContent=e.message;showLogin()}finally{submit.disabled=false}});
 async function logout(){if(busy||actionOpen())return;if((dirtyTotal||dirtyFund)&&!await askConfirm('Sair e descartar os rascunhos de contagem deste dispositivo?',{title:'Sair do sistema?',label:'Sair'}))return;setBusy(true,'Encerrando sessão…');try{await api('logout',{});clearAllDrafts();showLogin();$('loginForm').reset()}catch(e){toast(e.message,'danger')}finally{setBusy(false)}}
 $('logout').onclick=$('mobileLogout').onclick=logout;
@@ -64,7 +64,7 @@ function setMenu(open,{focus=true}={}){
  const app=$('app'),mobile=mobileMenu.matches;
  app.classList.toggle('menu-open',mobile&&open);app.classList.toggle('menu-collapsed',!mobile&&!open);
  $('menuBackdrop').hidden=!(mobile&&open);$('mainArea').inert=mobile&&open;
- $('sideMenu').inert=!open;$('menuToggle').setAttribute('aria-expanded',String(open));
+ $('sideMenu').inert=mobile&&!open;$('menuToggle').setAttribute('aria-expanded',String(open));
  if(mobile&&open){menuFocus=document.activeElement;document.body.style.overflow='hidden';if(focus)$('closeMenu').focus()}
  else{document.body.style.overflow='';if(focus&&mobile&&menuFocus){$('menuToggle').focus();menuFocus=null}}
 }
@@ -85,7 +85,7 @@ function savePreference(name,value){try{if(session)localStorage.setItem(preferen
 function loadPreferences(){favoritePDVs=localPref('favorites',[]);if(!Array.isArray(favoritePDVs))favoritePDVs=[];dashboardPrefs=localPref('dashboard',{});if(!dashboardPrefs||typeof dashboardPrefs!=='object')dashboardPrefs={};applyDashboardPrefs()}
 function applyDashboardPrefs(){document.querySelectorAll('[data-dashboard-pref]').forEach(el=>el.hidden=dashboardPrefs[el.dataset.dashboardPref]===false);document.querySelectorAll('[data-pref]').forEach(el=>el.checked=dashboardPrefs[el.dataset.pref]!==false)}
 document.querySelectorAll('[data-pref]').forEach(el=>el.onchange=()=>{dashboardPrefs[el.dataset.pref]=el.checked;savePreference('dashboard',dashboardPrefs);applyDashboardPrefs();if(state&&page==='dashboard')drawChart()});
-function setPrivacy(on){$('app').classList.toggle('privacy',on);$('privacyCover').hidden=!on;$('privacyToggle').setAttribute('aria-pressed',String(on));$('privacyToggle').setAttribute('aria-label',on?'Exibir valores':'Ocultar valores');$('privacyToggle').textContent=on?'⊘':'◉';if(on){exitFocus();closeNotifications();closeQuick();closeWizard();closeReceipt();setFloating(false);$('toast').hidden=true}}
+function setPrivacy(on){$('app').classList.toggle('privacy',on);$('privacyCover').hidden=!on;$('privacyToggle').setAttribute('aria-pressed',String(on));$('privacyToggle').setAttribute('aria-label',on?'Exibir valores':'Ocultar valores');$('privacyToggle').textContent=on?'⊘':'◉';if(on){clearReminder();exitFocus();closeNotifications();closeQuick();closeWizard();closeReceipt();setFloating(false);$('toast').hidden=true}}
 $('privacyToggle').onclick=()=>setPrivacy(!$('app').classList.contains('privacy'));
 $('privacyReveal').onclick=()=>setPrivacy(false);
 let focusKind=null;
@@ -181,7 +181,7 @@ async function mutate(action,body={}){
 $('periodForm').onsubmit=async e=>{e.preventDefault();try{if(await load($('periodStart').value,$('periodEnd').value))setPeriodExpanded(false)}catch{}};
 $('currentWeek').onclick=async()=>{try{if(await loadAuto())setPeriodExpanded(false)}catch{}};
 // Recarrega a data automaticamente quando o aplicativo fica aberto durante a virada do dia.
-function refreshCycleDay(){if(session&&automatic&&loadedDay!==today()&&!busy&&!actionOpen()&&!$('notificationDialog').open&&!$('quickDialog').open&&!$('wizardDialog').open&&!$('receiptDialog').open&&!cloudLock&&!quickSubmitting&&!dirtyTotal&&!editing&&!(page==='register'&&($('pdv').value||$('amount').value||[...$('batchRows').querySelectorAll('input')].some(el=>el.value))))loadAuto().catch(()=>{})}
+function refreshCycleDay(){if(session&&automatic&&loadedDay!==today()&&!busy&&!actionOpen()&&!$('notificationDialog').open&&!$('quickDialog').open&&!$('wizardDialog').open&&!$('receiptDialog').open&&!$('receiptReminder').open&&!cloudLock&&!quickSubmitting&&!dirtyTotal&&!editing&&!(page==='register'&&($('pdv').value||$('amount').value||[...$('batchRows').querySelectorAll('input')].some(el=>el.value))))loadAuto().catch(()=>{})}
 window.addEventListener('focus',refreshCycleDay);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshCycleDay()});setInterval(refreshCycleDay,60000);
 async function refreshCurrent(){
  if(!session||!state||busy||actionOpen()||$('notificationDialog').open||$('quickDialog').open||quickSubmitting)return;
@@ -222,7 +222,7 @@ $('markAllRead').onclick=()=>markRead(inbox.map(n=>n.key));
 $('notificationList').onclick=async e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.noticeRead!==undefined){const n=inbox[Number(b.dataset.noticeRead)];if(n){markRead([n.key]);$('markAllRead').focus()}return}
  if(b.dataset.noticeOpen===undefined)return;const n=inbox[Number(b.dataset.noticeOpen)];if(!n)return;markRead([n.key]);closeNotifications();
- try{if(n.range){const ok=await load(n.range.start,n.range.end);if(!ok)return}navigate(n.destination)}catch{}
+ try{if(n.destination==='receipt'){openReminder(n.range);return}if(n.range){const ok=await load(n.range.start,n.range.end);if(!ok)return}navigate(n.destination)}catch{}
 };
 let recordFilterMode='all';
 function resetRecordFilters(){recordFilterMode='all';$('recordSearch').value='';$('recordFilter').value='';$('recordDateFilter').open=false;document.querySelectorAll('[data-record-filter]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.recordFilter==='all')))}
@@ -238,7 +238,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||
 const criticalActions=['reopen','void','edit','settings','dispatch_void','fund'];
 function renderAudit(){
  if(!state)return;const filter=$('auditFilter').value,audit=state.audit||[];
- const selected=audit.filter(a=>filter==='all'||filter==='critical'&&criticalActions.includes(a.action)||filter==='dispatch'&&['dispatch','dispatch_void'].includes(a.action)||filter==='count'&&['movement_count','fund_count','close'].includes(a.action));
+ const selected=audit.filter(a=>filter==='all'||filter==='critical'&&criticalActions.includes(a.action)||filter==='dispatch'&&['dispatch','dispatch_void','dispatch_confirm'].includes(a.action)||filter==='count'&&['movement_count','fund_count','close'].includes(a.action));
  $('auditSummary').innerHTML=[['Alterações',audit.filter(a=>criticalActions.includes(a.action)).length],['Reaberturas',audit.filter(a=>a.action==='reopen').length],['Retiradas',audit.filter(a=>a.action==='dispatch').length]].map(([k,n])=>'<div><small>'+k+'</small><strong>'+n+'</strong></div>').join('');
  $('auditList').innerHTML=selected.length?[...selected].reverse().map(a=>'<div class="item"><div><strong>'+esc(actionNames[a.action]||a.action)+'</strong><small>'+esc(a.by)+' · '+stamp(a.at)+'</small><p>'+esc(a.detail)+'</p></div></div>').join(''):'<div class="empty">Nenhuma alteração neste filtro.</div>';
 }
@@ -268,7 +268,7 @@ $('fundSaved').textContent=state.fundCounts?'Conferido por '+state.fundCountBy+'
 const actions=withdrawalActions(state);$('withdrawalActions').hidden=!actions.whatsapp;$('digitalReceipt').disabled=!actions.whatsapp;$('prosegurForm').disabled=!actions.form;$('withdrawalHelp').textContent=actions.form?'':'Registre a retirada física para liberar o formulário Prosegur.';$('withdrawalHelp').hidden=actions.form;$('fundReceipt').disabled=!state.fundCounts;
 const sent=state.dispatch&&!state.dispatch.voided;$('dispatch').hidden=!(state.closed&&state.independentClosed&&state.movementPhysical>0&&!sent);$('cancelDispatch').hidden=!sent;$('dispatchStatus').hidden=!sent;
 $('dispatchStatus').textContent=sent?'Retirada registrada: '+money(state.dispatch.amount)+' · '+new Date(state.dispatch.at).toLocaleString('pt-BR')+' · '+state.dispatch.by+(state.dispatch.reference?' · '+state.dispatch.reference:''):'';
-const suggestion=suggestFund(state.fund);$('fundSuggestion').innerHTML=suggestion.counts.map((q,i)=>q?`<div><span>${q} × ${money(DEN[i])}</span><strong>${money(q*DEN[i])}</strong></div>`:'').join('')+`<div>Total sugerido<strong>${money(suggestion.total)}</strong></div>${suggestion.remaining?'<p>Restante não representável: '+money(suggestion.remaining)+'</p>':''}`;
+renderReceiptUI();const suggestion=suggestFund(state.fund);$('fundSuggestion').innerHTML=suggestion.counts.map((q,i)=>q?`<div><span>${q} × ${money(DEN[i])}</span><strong>${money(q*DEN[i])}</strong></div>`:'').join('')+`<div>Total sugerido<strong>${money(suggestion.total)}</strong></div>${suggestion.remaining?'<p>Restante não representável: '+money(suggestion.remaining)+'</p>':''}`;
 renderDen();updateCount();draftStatus();updateBatch();if(page==='dashboard')drawChart();}
 function drawChart(){if(!state||!window.Chart||page!=='dashboard'||dashboardPrefs.chart===false)return;chart?.destroy();const days=[];for(let d=start;d<=end;d=addDays(d,1))days.push(d);const data=days.map(d=>totals(state.records.filter(r=>state.mode==='daily'?r.date===d:r.date<=d),state.mode)/100);chart=new Chart($('chart'),{type:'bar',data:{labels:days.map(d=>dateLabel(d).slice(0,5)),datasets:[{data,backgroundColor:'#269e7b',borderRadius:5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>money(Math.round(c.raw*100))}}},scales:{x:{ticks:{maxTicksLimit:14}},y:{beginAtZero:true,ticks:{callback:v=>'R$ '+v.toLocaleString('pt-BR')}}}}})}
 function resetCounts(){counts=state.movementCounts?[...state.movementCounts]:DEN.map(()=>0);fundCounts=state.fundCounts?[...state.fundCounts]:DEN.map(()=>0);dirtyTotal=dirtyFund=false;$('countReason').value=state.movementCounts?state.countReason||'':'';$('fundReason').value=state.fundCountReason||''}
@@ -414,7 +414,7 @@ const stamp=at=>at?new Date(at).toLocaleString('pt-BR',{timeZone:'America/Sao_Pa
 function renderComparison(){const closed=historyData.filter(w=>w.closed).slice(0,6).reverse(),max=Math.max(1,...closed.map(w=>w.movement));$('historyCompare').innerHTML=closed.length?'<h2>Comparativo dos últimos ciclos encerrados</h2><small>Total das X, sem fundo e sem ajustes. Períodos podem ter durações diferentes.</small>'+closed.map(w=>'<div class="comparison-entry"><div class="row"><small>'+dateLabel(w.start)+' – '+dateLabel(w.end)+'</small><strong>'+money(w.movement)+'</strong></div><div class="rank-track"><div style="width:'+Math.max(0,100*w.movement/max)+'%"></div></div></div>').join(''):'<p>Nenhum ciclo encerrado para comparar.</p>'}
 function renderHistory(){renderComparison();
  const ds=historyData.filter(w=>w.closed&&w.movementPhysical!==null);
- $('dispatchHistory').innerHTML=ds.length?ds.map(w=>'<div class="dispatch-row"><div class="row wrap"><strong>'+dateLabel(w.start)+' a '+dateLabel(w.end)+'</strong><span class="pill '+(w.dispatch&&!w.dispatch.voided?'':'warn')+'">'+(w.dispatch?.voided?'Cancelada':w.dispatch?'Registrada':'Pendente')+'</span></div><p>'+ (w.dispatch?money(w.dispatch.amount)+' · '+esc(w.dispatch.reference||'Sem referência')+' · '+stamp(w.dispatch.at):'Retirada não registrada')+'</p><button data-start="'+w.start+'" data-end="'+w.end+'" data-destination="counter">Ver movimento</button></div>').join(''):'<p>Nenhum movimento encerrado com contagem.</p>';
+ $('dispatchHistory').innerHTML=ds.length?ds.map(w=>'<div class="dispatch-row"><div class="row wrap"><strong>'+dateLabel(w.start)+' a '+dateLabel(w.end)+'</strong><span class="pill '+(w.dispatch&&!w.dispatch.voided?'':'warn')+'">'+(w.dispatch?.voided?'Cancelada':w.dispatch?(w.dispatch.receiptConfirmedAt?'Envio confirmado':'Retirada registrada · envio pendente'):'Pendente')+'</span></div><p>'+ (w.dispatch?money(w.dispatch.amount)+' · '+esc(w.dispatch.reference||'Sem referência')+' · '+stamp(w.dispatch.at):'Retirada não registrada')+'</p><button data-start="'+w.start+'" data-end="'+w.end+'" data-destination="counter">Ver movimento</button></div>').join(''):'<p>Nenhum movimento encerrado com contagem.</p>';
 
  const filter=$('historyFilter').value,items=historyData.filter(w=>filter==='all'||(filter==='closed'?w.closed:!w.closed));
  $('historyList').innerHTML=items.length?items.map(w=>`<article class="history-card"><div class="panel-head"><div><strong>${dateLabel(w.start)} a ${dateLabel(w.end)}</strong><small>${w.records} registro(s) de PDV</small></div><span class="pill ${w.closed?'':'warn'}">${w.closed?'Encerrado':'Em aberto'}</span></div><small>Saldo esperado</small><div class="history-value">${money(w.expected)}</div><div class="${diffClass(w.movementDiff)}">${diffText(w.movementDiff)}</div><details><summary>Ver detalhes</summary><div class="summary-lines"><div>Total das X<strong>${money(w.movement)}</strong></div><div>Físico<strong>${w.movementPhysical===null?'—':money(w.movementPhysical)}</strong></div><div>Retirada<strong>${w.dispatch&&!w.dispatch.voided?money(w.dispatch.amount):'Não registrada'}</strong></div>${w.legacyPhysical!==null?'<div>Contagem conjunta histórica<strong>'+money(w.legacyPhysical)+'</strong></div>':''}</div><button class="full" data-start="${w.start}" data-end="${w.end}" data-destination="counter">Abrir movimento</button></details></article>`).join(''):'<div class="empty">Nenhum ciclo neste filtro.</div>';
@@ -461,7 +461,56 @@ $('prosegurForm').onclick=()=>{
  if(!state||!withdrawalActions(state).form)return;
  window.open(CORPORATE_WITHDRAWAL_FORM,'_blank','noopener,noreferrer');
 };
-function pdfReport(kind='all'){try{const pdf=new jspdf.jsPDF();let y=20;function line(s){for(const l of pdf.splitTextToSize(String(s),176)){if(y>277){pdf.addPage();y=20}pdf.text(l,17,y);y+=6}}function rows(rs){for(const r of rs)line(r.join(' | '))}pdf.setFillColor(18,61,53);pdf.rect(0,0,210,14,'F');pdf.setTextColor(18,61,53);pdf.setFontSize(16);line('FUNDO DE TROCO 360');pdf.setFontSize(11);line(kind==='fund'?'Comprovante do fundo':kind==='movement'?'Comprovante do movimento':'Relatório operacional');pdf.setTextColor(35,45,41);pdf.setFontSize(10);rows(kind==='fund'?[['Loja',session.store]]:headRows());if(kind!=='fund'){y+=5;line('MOVIMENTO');rows(movementRows());rows(denRows(state.movementCounts));if(state.countAt)line('Conferência: '+state.countAt+' | '+state.countBy);if(state.dispatch&&!state.dispatch.voided)line('Retirada: '+state.dispatch.at+' | '+state.dispatch.by)}if(kind!=='movement'){y+=5;line('FUNDO DA LOJA');rows(fundRows());rows(denRows(state.fundCounts,true));if(state.fundCountAt)line('Conferência: '+state.fundCountAt+' | '+state.fundCountBy)}if(kind==='all'){if(state.legacyCount){line('CONTAGEM CONJUNTA HISTORICA');rows(denRows(state.counts))}y+=5;line('DOCUMENTOS X');for(const r of state.records)line([r.date,r.time,'PDV '+r.pdv,money(r.amount),r.voided?'Cancelado':'Ativo'].join(' | '));y+=5;line('RANKING PDVs');for(const r of state.ranking)line('PDV '+r.pdv+' | '+money(r.amount));y+=5;line('AUDITORIA');for(const a of state.audit)line([a.at,a.by,actionNames[a.action]||a.action,a.detail].join(' | '))}for(let page=1;page<=pdf.getNumberOfPages();page++){pdf.setPage(page);pdf.setFontSize(8);pdf.setTextColor(90,110,100);pdf.text('CE '+session.store+' | Fundo de Troco 360 V2.8.1 | '+page+'/'+pdf.getNumberOfPages(),17,289)}pdf.save('Conferencia_'+kind+'_'+start+'_'+end+'.pdf')}catch(e){toast('Falha ao exportar PDF: '+e.message,'danger')}}
+// Confirmação manual compartilhada pelo servidor; lembretes são locais por dispositivo.
+let reminderTarget=null,reminderPolling=false,reminderSaving=false,reminderLastPoll=0;
+function clearReminder(){reminderTarget=null;if($('receiptReminder').open)$('receiptReminder').close()}
+function receiptKey(r){return r.start+':'+r.end+':'+r.key}
+function receiptPending(){return state?.pendingReceipts||[]}
+function snoozeReminder(r){if(!r)return;const until=localPref('receiptSnooze',{})||{};until[receiptKey(r)]=Date.now()+REMINDER_DELAY;savePreference('receiptSnooze',until)}
+function dismissReminder(){snoozeReminder(reminderTarget);clearReminder()}
+function openReminder(r){
+ if(!r||!session||!state||busy||reminderSaving||$('app').classList.contains('privacy')||document.querySelector('dialog[open]'))return;
+ reminderTarget=r;$('reminderError').textContent='';$('reminderSummary').innerHTML='<small>Retirada registrada · Loja '+esc(session.store)+'</small><strong>'+money(r.amount)+'</strong><small>'+dateLabel(r.start)+' a '+dateLabel(r.end)+'</small><span class="pill warn">Aguardando confirmação</span>';
+ $('receiptReminder').showModal();$('reminderClose').focus();
+}
+function renderReceiptUI(){
+ if(!state||!session)return;
+ const list=receiptPending(),last=state.lastMovement,dispatch=state.dispatch&&!state.dispatch.voided?state.dispatch:null;
+ $('receiptAlert').hidden=!list.length;$('receiptAlertText').textContent=list.length===1?'Retirada de '+money(list[0].amount)+' · confirme o envio.':list.length+' retiradas aguardando confirmação.';
+ const steps=movementSteps(last),done=steps.filter(s=>s.done).length;
+ $('movementTimeline').innerHTML=last?'<div class="panel-head"><h2>Acompanhamento</h2><span class="pill '+(done===4?'':'warn')+'">'+done+'/4 etapas</span></div><div class="timeline-progress"><span style="width:'+done*25+'%"></span></div><small>'+dateLabel(last.start)+' — '+dateLabel(last.end)+'</small><ol class="movement-steps">'+steps.map((step,i)=>'<li class="'+(step.done?'done':'')+'"><span aria-hidden="true">'+(step.done?'✓':i+1)+'</span><div>'+esc(step.label)+'<small>'+(step.done?'Concluído':'Pendente')+'</small></div></li>').join('')+'</ol>':'<h2>Acompanhamento</h2><p>Nenhum movimento encerrado.</p>';
+ $('receiptConfirmStatus').hidden=!dispatch;$('confirmReceiptFromMovement').hidden=!dispatch||!!dispatch.receiptConfirmedAt;
+ $('receiptConfirmationLabel').textContent=dispatch?.receiptConfirmedAt?'Envio confirmado por '+dispatch.receiptConfirmedBy+' · '+stamp(dispatch.receiptConfirmedAt):'Envio do comprovante: pendente de confirmação.';
+ $('receiptConfirmStatus').classList.toggle('confirmed',!!dispatch?.receiptConfirmedAt);
+}
+$('openReceiptReminder').onclick=()=>openReminder(receiptPending()[0]);
+$('confirmReceiptFromMovement').onclick=()=>openReminder(receiptPending().find(r=>r.start===start&&r.end===end));
+$('reminderClose').onclick=$('reminderLater').onclick=dismissReminder;
+$('receiptReminder').addEventListener('cancel',e=>{e.preventDefault();if(!reminderSaving)dismissReminder()});
+$('reminderForm').onclick=()=>window.open(CORPORATE_WITHDRAWAL_FORM,'_blank','noopener,noreferrer');
+$('reminderConfirm').onclick=async()=>{
+ if(!reminderTarget||!state||busy||reminderSaving)return;const r=reminderTarget,oldState=state;
+ reminderSaving=true;for(const id of ['reminderConfirm','reminderClose','reminderLater','reminderForm'])$(id).disabled=true;
+ try{
+  const next=await api('receipt_confirm',{start,end,automatic,version:state.version,targetStart:r.start,targetEnd:r.end,dispatchKey:r.key});
+  if(state===oldState){state=next;if(dirtyTotal)saveDraft('total');if(dirtyFund)saveDraft('fund');renderNotifications();renderReceiptUI();renderAudit();draftStatus();if(page==='history')history()}
+  clearReminder();toast('Confirmação de envio registrada na auditoria.','success');
+ }catch(e){$('reminderError').textContent=e.message}
+ finally{reminderSaving=false;for(const id of ['reminderConfirm','reminderClose','reminderLater','reminderForm'])$(id).disabled=false}
+};
+function canShowReminder(){return !!session&&!!state&&!busy&&!document.hidden&&!document.querySelector('dialog[open]')&&!$('app').classList.contains('privacy')&&!$('app').classList.contains('menu-open')&&!focusKind&&!editing&&!dirtyTotal&&!dirtyFund&&!(page==='register'&&($('pdv').value||$('amount').value||[...$('batchRows').querySelectorAll('input')].some(el=>el.value)))}
+async function pollReminders(force=false){
+ if(!session||!state||document.hidden||busy||reminderPolling||reminderSaving)return;
+ const current=session,oldState=state;
+ if(force||Date.now()-reminderLastPoll>=60000){
+  reminderPolling=true;
+  try{const {pending,statuses}=await api('receipt_pending');if(session!==current||state!==oldState)return;state.pendingReceipts=pending;for(const m of [state,state.lastMovement]){const d=m?.dispatch;if(d&&!d.voided){const r=statuses.find(x=>x.start===m.start&&x.end===m.end&&x.key===(d.id||d.at));if(r){d.receiptConfirmedAt=r.receiptConfirmedAt;d.receiptConfirmedBy=r.receiptConfirmedBy}}}reminderLastPoll=Date.now();renderReceiptUI();renderNotifications();if(reminderTarget&&!pending.some(r=>receiptKey(r)===receiptKey(reminderTarget)))clearReminder()}
+  catch{return}finally{reminderPolling=false}
+ }
+ if(canShowReminder()){const snoozed=localPref('receiptSnooze',{}),r=receiptPending().find(x=>reminderDue(x,Date.now(),snoozed[receiptKey(x)]||0));if(r){openReminder(r);if(reminderTarget)snoozeReminder(r)}}
+}
+window.addEventListener('focus',()=>pollReminders());document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollReminders()});setInterval(pollReminders,60000);
+function pdfReport(kind='all'){try{const pdf=new jspdf.jsPDF();let y=20;function line(s){for(const l of pdf.splitTextToSize(String(s),176)){if(y>277){pdf.addPage();y=20}pdf.text(l,17,y);y+=6}}function rows(rs){for(const r of rs)line(r.join(' | '))}pdf.setFillColor(18,61,53);pdf.rect(0,0,210,14,'F');pdf.setTextColor(18,61,53);pdf.setFontSize(16);line('FUNDO DE TROCO 360');pdf.setFontSize(11);line(kind==='fund'?'Comprovante do fundo':kind==='movement'?'Comprovante do movimento':'Relatório operacional');pdf.setTextColor(35,45,41);pdf.setFontSize(10);rows(kind==='fund'?[['Loja',session.store]]:headRows());if(kind!=='fund'){y+=5;line('MOVIMENTO');rows(movementRows());rows(denRows(state.movementCounts));if(state.countAt)line('Conferência: '+state.countAt+' | '+state.countBy);if(state.dispatch&&!state.dispatch.voided)line('Retirada: '+state.dispatch.at+' | '+state.dispatch.by)}if(kind!=='movement'){y+=5;line('FUNDO DA LOJA');rows(fundRows());rows(denRows(state.fundCounts,true));if(state.fundCountAt)line('Conferência: '+state.fundCountAt+' | '+state.fundCountBy)}if(kind==='all'){if(state.legacyCount){line('CONTAGEM CONJUNTA HISTORICA');rows(denRows(state.counts))}y+=5;line('DOCUMENTOS X');for(const r of state.records)line([r.date,r.time,'PDV '+r.pdv,money(r.amount),r.voided?'Cancelado':'Ativo'].join(' | '));y+=5;line('RANKING PDVs');for(const r of state.ranking)line('PDV '+r.pdv+' | '+money(r.amount));y+=5;line('AUDITORIA');for(const a of state.audit)line([a.at,a.by,actionNames[a.action]||a.action,a.detail].join(' | '))}for(let page=1;page<=pdf.getNumberOfPages();page++){pdf.setPage(page);pdf.setFontSize(8);pdf.setTextColor(90,110,100);pdf.text('CE '+session.store+' | Fundo de Troco 360 V2.9 | '+page+'/'+pdf.getNumberOfPages(),17,289)}pdf.save('Conferencia_'+kind+'_'+start+'_'+end+'.pdf')}catch(e){toast('Falha ao exportar PDF: '+e.message,'danger')}}
 $('pdf').onclick=()=>pdfReport();$('fundReceipt').onclick=()=>pdfReport('fund');
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false});$('install').onclick=async()=>{await installEvent?.prompt();$('install').hidden=true;installEvent=null};if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 api('me').then(enter).catch(()=>showLogin());navigate('dashboard');

@@ -5,7 +5,7 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  const url='http://127.0.0.1:'+server.address().port+'/api/index';let cookie='';
  const req=async(action,body,query='')=>{const r=await fetch(url+'?action='+action+query,{method:body===undefined?'GET':'POST',headers:{cookie,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')}};
  try{
- assert.equal((await req('me')).status,401);assert.equal((await req('backup')).status,401);assert.equal((await req('draft_get',undefined,'&kind=total')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
+ assert.equal((await req('me')).status,401);assert.equal((await req('receipt_pending')).status,401);assert.equal((await req('backup')).status,401);assert.equal((await req('draft_get',undefined,'&kind=total')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];
  const a='2026-12-06',b='2026-12-19',q='&start='+a+'&end='+b;
  let s=(await req('state',undefined,q)).data;assert.equal(s.fund,48000);assert.equal(s.movement,0);assert.equal(s.expected,0);
  const draftBody={kind:'total',start:a,end:b,version:s.version,counts:Array(13).fill(0),reason:'Teste',expectedRevision:null};
@@ -33,8 +33,23 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  assert.equal((await change('fund_count',{counts:fc})).status,200);assert.equal(s.movementPhysical,35000);assert.equal(s.fundPhysical,50000);assert.equal(s.movementDiff,0);
  assert.equal((await change('close',{})).status,200);const cycle=(await req('active')).data;assert.equal(cycle.start,'2026-12-20');assert.equal(cycle.movement,0);assert.equal(cycle.lastMovement.expected,35000);assert.equal(cycle.fundPhysical,50000);
  assert.equal((await change('dispatch',{reference:'Teste'})).status,200);assert.equal(s.dispatch.amount,35000);assert.equal((await change('dispatch',{})).status,409);
+ const pending=(await req('receipt_pending')).data.pending;assert.equal(pending.length,1);assert.equal(pending[0].amount,35000);
+ const confirm={start:'2026-12-20',end:'2026-12-20',targetStart:a,targetEnd:b,dispatchKey:pending[0].key,version:s.version};
+ assert.equal((await req('receipt_confirm',{...confirm,dispatchKey:'wrong'})).status,409);
+ const confirmed=await req('receipt_confirm',confirm);assert.equal(confirmed.status,200);assert.equal(confirmed.data.pendingReceipts.length,0);
+ assert.equal(confirmed.data.lastMovement.dispatch.receiptConfirmedBy,'demo');
+ assert.equal(confirmed.data.lastMovement.dispatch.amount,35000);
+ s=(await req('state',undefined,q)).data;assert.equal(s.audit.filter(a=>a.action==='dispatch_confirm').length,1);
+ assert.equal((await req('receipt_confirm',{...confirm,version:s.version})).status,200);
+ assert.equal((await req('state',undefined,q)).data.audit.filter(a=>a.action==='dispatch_confirm').length,1);
  assert.equal((await change('reopen',{reason:'Revisão'})).status,409);
  assert.equal((await change('dispatch_void',{reason:'Correção do registro'})).status,200);
+ assert.equal((await req('receipt_pending')).data.pending.length,0);
+ assert.equal((await change('dispatch',{reference:'Nova retirada'})).status,200);
+ const fresh=(await req('receipt_pending')).data.pending;assert.equal(fresh.length,1);assert.notEqual(fresh[0].key,pending[0].key);
+ assert.equal((await req('receipt_confirm',{...confirm,version:s.version})).status,409);
+ assert.equal((await change('dispatch_void',{reason:'Cancelar nova retirada'})).status,200);
+
  assert.equal((await change('fund',{fund:60000})).status,200);assert.equal(s.fund,60000);assert.equal(s.fundPhysical,50000);assert.equal(s.fundDiff,-10000);assert.equal(s.storeFund,60000);assert.equal(s.expected,35000);
  const next=(await req('state',undefined,'&start=2026-12-14&end=2026-12-20')).data;assert.equal(next.fund,60000);assert.equal((await req('record',{...r,date:'2026-12-19',start:'2026-12-14',end:'2026-12-20',version:next.version})).status,409);
  assert.equal((await change('reopen',{reason:'Revisão'})).status,200);assert.equal(s.fund,60000);assert.equal(s.movementCounts,null);

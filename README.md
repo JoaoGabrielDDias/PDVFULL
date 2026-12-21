@@ -135,3 +135,8 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 
 ## V2.8.1 — Acesso direto Prosegur
 - Removida a janela intermediária de preparação de documentos. O botão Formulário Prosegur abre diretamente o Google Forms em nova aba, após registrar a retirada. Anexos e envio são feitos no formulário corporativo. WhatsApp e regras financeiras preservados.
+
+## V2.9 — Smart Reminder & Visual Experience
+- Pendências de comprovante por retirada ativa, inclusive registros antigos. A confirmação manual é persistida junto à retirada, com data, usuário e auditoria; cancelar a retirada remove a pendência e uma nova retirada recebe identidade própria. Não confirma envio real ao Google.
+- Lembrete a partir da primeira segunda-feira da retirada, repetido de cinco em cinco horas no dispositivo enquanto houver pendência e o app estiver acessível. Adiamento local; confirmação sincronizada entre dispositivos mediante consulta ao servidor. Sem notificações push com app fechado. 
+- Linha do tempo do último fechamento, alerta no dashboard, nova disposição responsiva, menu compacto para desktop e feedback visual. Nenhuma mudança nos cálculos ou valores. A versão do ledger avança após confirmação, como nas demais ações auditadas.
