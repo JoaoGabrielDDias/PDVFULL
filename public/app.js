@@ -1,5 +1,5 @@
-import {DEN,money,cents,weekOf,addDays,totals,countTotal,samePDV,validDate,suggestFund} from './core.js?v=3.0';
-import {notificationItems,filterCashRecords,validateQuickRecord,closingReadiness,receiptData,validateRestoredDraft,withdrawalActions,withdrawalShareText,CORPORATE_WITHDRAWAL_FORM,reminderDue,REMINDER_DELAY,movementSteps} from './ui.js?v=3.0';
+import {DEN,money,cents,weekOf,addDays,totals,countTotal,samePDV,validDate,suggestFund} from './core.js?v=3.1';
+import {notificationItems,filterCashRecords,validateQuickRecord,closingReadiness,receiptData,validateRestoredDraft,withdrawalActions,withdrawalShareText,CORPORATE_WITHDRAWAL_FORM,reminderDue,REMINDER_DELAY,movementSteps} from './ui.js?v=3.1';
 const $=id=>document.getElementById(id), esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dateLabel=s=>s.split('-').reverse().join('/');
@@ -45,7 +45,7 @@ async function api(action,body,params={}){
  catch(e){connectionStatus(navigator.onLine?'error':'offline');throw Error('Não foi possível acessar o servidor. Verifique a conexão e consulte os registros antes de tentar novamente.')}
  if(!r.ok){if(r.status===401&&action!=='login'&&action!=='me')showLogin();throw Error(d.error||'Erro na solicitação')}return d
 }
-function showLogin(){closeGlobalSearch();clearReminder();closeNotifications();closeQuick();setFloating(false);setPrivacy(false);exitFocus();closeWizard();closeReceipt();quickContext='';sessionEntries=[];favoritePDVs=[];historyData=[];$('historyList').replaceChildren();if(mobileMenu.matches)setMenu(false,{focus:false});dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
+function showLogin(){closeShareCenter();integrationState=null;closeGlobalSearch();clearReminder();closeNotifications();closeQuick();setFloating(false);setPrivacy(false);exitFocus();closeWizard();closeReceipt();quickContext='';sessionEntries=[];favoritePDVs=[];historyData=[];$('historyList').replaceChildren();if(mobileMenu.matches)setMenu(false,{focus:false});dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
 async function enter(s){session=s;readKeys=loadReadKeys();loadPreferences();$('login').hidden=true;$('app').hidden=false;$('identity').textContent=s.user+' · Loja '+s.store;$('store').textContent='LOJA '+s.store;$('demoBanner').hidden=!s.demo;await loadAuto();await pollReminders(true)}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('button[type=submit],button');if(submit.disabled)return;submit.disabled=true;const f=new FormData(e.currentTarget);$('loginError').textContent='';try{await enter(await api('login',{user:f.get('user'),password:f.get('password')}))}catch(e){$('loginError').textContent=e.message;showLogin()}finally{submit.disabled=false}});
 async function logout(){if(busy||actionOpen())return;if((dirtyTotal||dirtyFund)&&!await askConfirm('Sair e descartar os rascunhos de contagem deste dispositivo?',{title:'Sair do sistema?',label:'Sair'}))return;setBusy(true,'Encerrando sessão…');try{await api('logout',{});clearAllDrafts();showLogin();$('loginForm').reset()}catch(e){toast(e.message,'danger')}finally{setBusy(false)}}
@@ -56,7 +56,7 @@ function applyTheme(){const pref=localStorage.getItem('ft-theme')||'auto';setThe
 applyTheme();$('theme').onclick=$('mobileTheme').onclick=()=>setTheme(!document.body.classList.contains('dark'));
 $('themeAuto').onclick=()=>{localStorage.setItem('ft-theme','auto');applyTheme();toast('O tema acompanhará a preferência do dispositivo.','success')};
 systemTheme.addEventListener('change',()=>{if((localStorage.getItem('ft-theme')||'auto')==='auto')applyTheme()});
-const pages={dashboard:'Visão geral',register:'Registrar movimento',counter:'Movimento semanal',fund:'Fundo da loja',history:'Histórico e relatórios',audit:'Auditoria',settings:'Configurações'};
+const pages={dashboard:'Visão geral',register:'Registrar movimento',counter:'Movimento semanal',fund:'Fundo da loja',history:'Histórico e relatórios',audit:'Auditoria',documents:'Documentos',integrations:'Integrações',settings:'Configurações'};
 const mobileMenu=matchMedia('(max-width:760px)');
 let menuFocus=null;
 function setMenu(open,{focus=true}={}){
@@ -84,7 +84,7 @@ function savePreference(name,value){try{if(session)localStorage.setItem(preferen
 function loadPreferences(){favoritePDVs=localPref('favorites',[]);if(!Array.isArray(favoritePDVs))favoritePDVs=[];dashboardPrefs=localPref('dashboard',{});if(!dashboardPrefs||typeof dashboardPrefs!=='object')dashboardPrefs={};applyDashboardPrefs()}
 function applyDashboardPrefs(){document.querySelectorAll('[data-dashboard-pref]').forEach(el=>el.hidden=dashboardPrefs[el.dataset.dashboardPref]===false);document.querySelectorAll('[data-pref]').forEach(el=>el.checked=dashboardPrefs[el.dataset.pref]!==false)}
 document.querySelectorAll('[data-pref]').forEach(el=>el.onchange=()=>{dashboardPrefs[el.dataset.pref]=el.checked;savePreference('dashboard',dashboardPrefs);applyDashboardPrefs();if(state&&page==='dashboard')drawChart()});
-function setPrivacy(on){$('app').classList.toggle('privacy',on);$('privacyCover').hidden=!on;$('privacyToggle').setAttribute('aria-pressed',String(on));$('privacyToggle').setAttribute('aria-label',on?'Exibir valores':'Ocultar valores');$('privacyToggle').textContent=on?'⊘':'◉';if(on){closeGlobalSearch();clearReminder();exitFocus();closeNotifications();closeQuick();closeWizard();closeReceipt();setFloating(false);$('toast').hidden=true}}
+function setPrivacy(on){$('app').classList.toggle('privacy',on);$('privacyCover').hidden=!on;$('privacyToggle').setAttribute('aria-pressed',String(on));$('privacyToggle').setAttribute('aria-label',on?'Exibir valores':'Ocultar valores');$('privacyToggle').textContent=on?'⊘':'◉';if(on){closeShareCenter();closeGlobalSearch();clearReminder();exitFocus();closeNotifications();closeQuick();closeWizard();closeReceipt();setFloating(false);$('toast').hidden=true}}
 $('privacyToggle').onclick=()=>setPrivacy(!$('app').classList.contains('privacy'));
 $('privacyReveal').onclick=()=>setPrivacy(false);
 let focusKind=null;
@@ -104,7 +104,7 @@ function navigate(p,remember=true,restore=false){
  if(mobileMenu.matches)setMenu(false);setFloating(false);if(!pages[p])return;
  if(p!==page){exitFocus();scrollPositions.set(page,window.scrollY);setPeriodExpanded(false)}
  if(remember&&p!==page){pageTrail.push(page);if(pageTrail.length>30)pageTrail.shift()}
- page=p;for(const key of Object.keys(pages))$(key).hidden=key!==p;$('pageTitle').textContent=pages[p];$('returnBar').hidden=p==='dashboard';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));if(p==='dashboard'&&state)drawChart();if(p==='history'&&session)history();if(p==='fund'&&session)loadFundHistory();$('periodBar').hidden=p==='fund';$('floatingActions').dataset.counting=String(p==='counter'||p==='fund');
+ page=p;for(const key of Object.keys(pages))$(key).hidden=key!==p;$('pageTitle').textContent=pages[p];$('returnBar').hidden=p==='dashboard';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));if(p==='dashboard'&&state)drawChart();if(p==='history'&&session)history();if((p==='integrations'||p==='documents')&&session){if(p==='documents'){$('documentStart').value=start;$('documentEnd').value=end}loadIntegrations()}if(p==='fund'&&session)loadFundHistory();$('periodBar').hidden=p==='fund';$('floatingActions').dataset.counting=String(p==='counter'||p==='fund');
  const position=restore?scrollPositions.get(p)||0:0;window.scrollTo(0,position);if(restore)requestAnimationFrame(()=>{if(page===p)window.scrollTo(0,position)})
 }
 $('backPage').onclick=()=>navigate(pageTrail.pop()||'dashboard',false,true);
@@ -472,7 +472,7 @@ let reminderTarget=null,reminderPolling=false,reminderSaving=false,reminderLastP
 function clearReminder(){reminderTarget=null;if($('receiptReminder').open)$('receiptReminder').close()}
 function receiptKey(r){return r.start+':'+r.end+':'+r.key}
 function receiptPending(){return state?.pendingReceipts||[]}
-function snoozeReminder(r){if(!r)return;const until=localPref('receiptSnooze',{})||{};until[receiptKey(r)]=Date.now()+REMINDER_DELAY;savePreference('receiptSnooze',until)}
+function snoozeReminder(r){if(!r)return;const until=localPref('receiptSnooze',{})||{};until[receiptKey(r)]=Date.now()+localPref('pushInterval',5)*3600000;savePreference('receiptSnooze',until)}
 function dismissReminder(){snoozeReminder(reminderTarget);clearReminder()}
 function openReminder(r){
  if(!r||!session||!state||busy||reminderSaving||$('app').classList.contains('privacy')||document.querySelector('dialog[open]'))return;
@@ -518,7 +518,7 @@ async function pollReminders(force=false){
 window.addEventListener('focus',()=>pollReminders());document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollReminders()});setInterval(pollReminders,60000);
 // Pesquisa global autenticada, sem alterações financeiras.
 let searchSeq=0,searchTimer,searchResults=[];
-const searchPages=[['dashboard','Visão geral','dashboard saldo início'],['register','Registrar X','pdv fechamento caixa lançamento'],['counter','Movimento semanal','conferir movimento cédulas moedas'],['fund','Fundo da loja','troco conferência'],['history','Histórico e relatórios','pdf excel períodos'],['audit','Auditoria','alterações registro'],['settings','Configurações','preferências tema']];
+const searchPages=[['dashboard','Visão geral','dashboard saldo início'],['register','Registrar X','pdv fechamento caixa lançamento'],['counter','Movimento semanal','conferir movimento cédulas moedas'],['fund','Fundo da loja','troco conferência'],['history','Histórico e relatórios','pdf excel períodos'],['audit','Auditoria','alterações registro'],['documents','Central de documentos','drive comprovantes arquivos'],['integrations','Integrações','whatsapp google push sheets backup'],['settings','Configurações','preferências tema']];
 const normalizeSearch=x=>String(x).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 function closeGlobalSearch(){clearTimeout(searchTimer);searchSeq++;searchResults=[];if($('globalSearch').open)$('globalSearch').close();$('globalSearchResults').replaceChildren();$('globalQuery').value=''}
 function openGlobalSearch(){
@@ -564,7 +564,80 @@ document.addEventListener('keydown',e=>{
  if(e.target.closest?.('input,textarea,select,[contenteditable]'))return;
  if(e.altKey&&!e.ctrlKey&&!e.metaKey&&$('floatingMenu').hidden){if(e.key.toLowerCase()==='x'){e.preventDefault();openQuick()}else if(e.key.toLowerCase()==='v'){e.preventDefault();navigate(pageTrail.pop()||'dashboard',false,true)}}
 });
-function pdfReport(kind='all'){try{const pdf=new jspdf.jsPDF();let y=20;function line(s){for(const l of pdf.splitTextToSize(String(s),176)){if(y>277){pdf.addPage();y=20}pdf.text(l,17,y);y+=6}}function rows(rs){for(const r of rs)line(r.join(' | '))}pdf.setFillColor(18,61,53);pdf.rect(0,0,210,14,'F');pdf.setTextColor(18,61,53);pdf.setFontSize(16);line('FUNDO DE TROCO 360');pdf.setFontSize(11);line(kind==='fund'?'Comprovante do fundo':kind==='movement'?'Comprovante do movimento':'Relatório operacional');pdf.setTextColor(35,45,41);pdf.setFontSize(10);rows(kind==='fund'?[['Loja',session.store]]:headRows());if(kind!=='fund'){y+=5;line('MOVIMENTO');rows(movementRows());rows(denRows(state.movementCounts));if(state.countAt)line('Conferência: '+state.countAt+' | '+state.countBy);if(state.dispatch&&!state.dispatch.voided)line('Retirada: '+state.dispatch.at+' | '+state.dispatch.by)}if(kind!=='movement'){y+=5;line('FUNDO DA LOJA');rows(fundRows());rows(denRows(state.fundCounts,true));if(state.fundCountAt)line('Conferência: '+state.fundCountAt+' | '+state.fundCountBy)}if(kind==='all'){if(state.legacyCount){line('CONTAGEM CONJUNTA HISTORICA');rows(denRows(state.counts))}y+=5;line('DOCUMENTOS X');for(const r of state.records)line([r.date,r.time,'PDV '+r.pdv,money(r.amount),r.voided?'Cancelado':'Ativo'].join(' | '));y+=5;line('RANKING PDVs');for(const r of state.ranking)line('PDV '+r.pdv+' | '+money(r.amount));y+=5;line('AUDITORIA');for(const a of state.audit)line([a.at,a.by,actionNames[a.action]||a.action,a.detail].join(' | '))}for(let page=1;page<=pdf.getNumberOfPages();page++){pdf.setPage(page);pdf.setFontSize(8);pdf.setTextColor(90,110,100);pdf.text('CE '+session.store+' | Fundo de Troco 360 V3.0 | '+page+'/'+pdf.getNumberOfPages(),17,289)}pdf.save('Conferencia_'+kind+'_'+start+'_'+end+'.pdf')}catch(e){toast('Falha ao exportar PDF: '+e.message,'danger')}}
+// Connected Edition: integrações opcionais, sem alterar o ledger.
+let integrationState=null,integrationBusy=false;
+function closeShareCenter(){if($('shareCenter').open)$('shareCenter').close();$('sharePreview').textContent=''}
+function shareMessage(){
+ if(!state||!session)return '';
+ const kind=$('shareKind').value,day=$('shareDate').value;
+ const lines=['FUNDO DE TROCO 360 · Loja '+session.store];
+ if(kind==='fund')lines.push('Fundo da loja (separado do movimento)','Fundo esperado: '+money(state.fund),'Fundo físico: '+(state.fundPhysical===null?'Não conferido':money(state.fundPhysical)),'Resultado: '+diffText(state.fundDiff));
+ else if(kind==='daily'){
+  const records=state.records.filter(r=>!r.voided&&r.date===day);
+  lines.push('Fechamentos X · '+dateLabel(day),...records.map(r=>'PDV '+r.pdv+' · '+r.time+': '+money(r.amount)),'Soma dos registros do dia: '+money(records.reduce((sum,r)=>sum+r.amount,0)),'Não representa o acumulado progressivo.');
+ }else lines.push('Período: '+dateLabel(start)+' a '+dateLabel(end),'Total das X: '+money(state.movement),'Saldo esperado: '+money(state.expected),'Saldo físico: '+(state.movementPhysical===null?'Não conferido':money(state.movementPhysical)),'Resultado: '+diffText(state.movementDiff),'Retirada: '+(state.dispatch&&!state.dispatch.voided?money(state.dispatch.amount):'Não registrada'),'Envio Prosegur: '+(state.dispatch?.receiptConfirmedAt&&!state.dispatch.voided?'Confirmado manualmente':'Não confirmado'),'Fundo não incluído.');
+ return lines.join('\n');
+}
+function renderShare(){ $('shareDateWrap').hidden=$('shareKind').value!=='daily';$('sharePreview').textContent=shareMessage() }
+$('openShareCenter').onclick=()=>{if(!state||busy||document.querySelector('dialog[open]'))return;$('shareDate').min=start;$('shareDate').max=end;$('shareDate').value=today()>=start&&today()<=end?today():end;renderShare();$('shareCenter').showModal()};
+$('closeShareCenter').onclick=closeShareCenter;$('shareKind').onchange=$('shareDate').onchange=renderShare;
+$('shareCenter').addEventListener('close',()=>{$('sharePreview').textContent=''});
+$('shareWhatsApp').onclick=()=>{const msg=shareMessage();if(msg.length>5500){toast('Mensagem extensa. Copie o texto ou compartilhe um período menor.','warning');return}window.open('https://wa.me/?text='+encodeURIComponent(msg),'_blank','noopener,noreferrer')};
+$('shareCopy').onclick=async()=>{try{await navigator.clipboard.writeText(shareMessage());toast('Mensagem copiada.','success')}catch{toast('Não foi possível copiar neste navegador.','danger')}};
+function safeIntegrationLink(el,url){el.hidden=!url;if(url)el.href=url;else el.removeAttribute('href')}
+function renderDocuments(){
+ if(!integrationState)return;const a=$('documentStart').value,b=$('documentEnd').value,items=integrationState.documents.filter(d=>d.start===a&&d.end===b);
+ $('documentList').innerHTML=items.length?items.map(d=>'<article class="history-card"><strong>'+esc(({prosegur:'Comprovante Prosegur',x:'Fechamento X',report:'Relatório'})[d.kind]||d.kind)+'</strong><small>'+esc(d.name)+' · '+stamp(d.at)+'</small><a class="button full" href="'+esc(d.link)+'" target="_blank" rel="noopener noreferrer">Abrir arquivo</a></article>').join(''):'<div class="empty">Sem arquivos neste período entre os últimos 100 armazenados.</div>';
+}
+async function currentSubscription(){if(!('serviceWorker'in navigator)||!('PushManager'in window))return null;const reg=await navigator.serviceWorker.getRegistration();return reg?await reg.pushManager.getSubscription():null}
+async function loadIntegrations(){
+ if(!session)return;const current=session;
+ try{
+  const s=await api('integration_status');if(session!==current)return;integrationState=s;
+  $('driveStatus').textContent=s.driveReady?'Conexão verificada':s.caps.drive?'Configuração disponível · verificar':'Aguardando configuração corporativa';
+  $('sheetsStatus').textContent=s.lastSheets?'Última sincronização: '+stamp(s.lastSheets):s.caps.sheets?'Pronto para sincronizar':'Aguardando configuração corporativa';
+  $('backupStatus').textContent=s.lastBackupError?'A última execução apresentou falha.':s.lastBackup?'Último backup: '+stamp(s.lastBackup):'Nenhum backup enviado ao Drive.';
+  $('documentStatus').textContent=s.driveReady?'Destino: pasta corporativa autorizada.':'Configure e verifique o Google Drive em Integrações.';
+  $('connectDrive').disabled=!s.caps.drive;$('syncSheets').disabled=!s.caps.sheets;$('backupNow').disabled=!s.driveReady;$('autoBackup').disabled=$('saveBackupPrefs').disabled=!s.driveReady||!s.caps.schedule;$('autoBackup').checked=s.backupEnabled;$('documentUpload').disabled=!s.driveReady;
+  safeIntegrationLink($('sheetsLink'),s.sheetsLink);safeIntegrationLink($('backupLink'),s.lastBackupLink);renderDocuments();
+  const supported='Notification'in window&&'PushManager'in window&&'serviceWorker'in navigator;
+  $('pushInterval').value=String(localPref('pushInterval',5));$('pushEnable').disabled=!s.caps.push||!supported;$('pushTest').disabled=$('pushDisable').disabled=true;
+  $('pushStatus').textContent=!s.caps.push?'Servidor aguardando chaves VAPID':!supported?'Este navegador não oferece push':'Notificações desativadas neste dispositivo';
+  if(s.caps.push&&supported){
+   const sub=await currentSubscription();
+   if(sub){const p=await api('integration_push_status',{subscription:sub.toJSON()});if(session!==current)return;$('pushStatus').textContent=p.enabled?'Inscrição ativa neste dispositivo':'Inscrição ainda não ativa';$('pushTest').disabled=$('pushDisable').disabled=!p.enabled;if(p.prefs){$('pushReceipt').checked=p.prefs.receipt;$('pushDaily').checked=p.prefs.daily;$('pushFund').checked=p.prefs.fund;$('pushInterval').value=String(p.prefs.interval)}}
+  }
+ }catch(e){toast(e.message,'danger')}
+}
+async function integrationAction(action,data={},label='Operação concluída.'){
+ if(integrationBusy||busy)return false;integrationBusy=true;
+ try{await api(action,data);toast(label,'success');await loadIntegrations();return true}catch(e){toast(e.message,'danger');return false}finally{integrationBusy=false}
+}
+$('refreshIntegrations').onclick=$('refreshDocuments').onclick=loadIntegrations;
+$('documentStart').onchange=$('documentEnd').onchange=renderDocuments;
+$('connectDrive').onclick=()=>integrationAction('integration_drive_test',{},'Conexão Drive verificada.');
+$('syncSheets').onclick=async()=>{if(await askConfirm('Atualizar a aba FT360_Movimentos da planilha autorizada com até 150 ciclos da loja?',{title:'Sincronizar Google Sheets?',label:'Sincronizar'}))integrationAction('integration_sheets',{},'Planilha atualizada.')};
+$('backupNow').onclick=async()=>{if(await askConfirm('Enviar uma cópia dos dados financeiros para a pasta corporativa configurada?',{title:'Enviar backup?',label:'Enviar'}))integrationAction('integration_backup',{},'Backup enviado ao Drive.')};
+$('saveBackupPrefs').onclick=async()=>{const enabled=$('autoBackup').checked;if(enabled&&!await askConfirm('Autoriza o envio diário de uma cópia integral do movimento à pasta corporativa configurada?',{title:'Ativar backup automático?',label:'Autorizar'}))return;integrationAction('integration_backup_settings',{enabled},'Preferência salva.')};
+$('documentUpload').onclick=async()=>{
+ const f=$('documentFile').files[0],a=$('documentStart').value,b=$('documentEnd').value;if(!f||f.size>2*1024*1024||!validDate(a)||!validDate(b)||b<a){toast('Selecione período válido e arquivo de até 2 MB.','warning');return}
+ if(!await askConfirm('Salvar este arquivo na pasta corporativa de Drive autorizada? Não será enviado ao formulário Prosegur.',{title:'Salvar documento?',label:'Salvar'}))return;
+ try{const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(f)});if(await integrationAction('integration_document',{start:a,end:b,kind:$('documentKind').value,mime:f.type,data},'Documento armazenado.'))$('documentFile').value=''}catch{toast('Não foi possível ler o arquivo.','danger')}
+};
+$('documentPdf').onclick=()=>$('pdf').click();$('documentExcel').onclick=()=>$('excel').click();$('documentBackup').onclick=()=>$('backup').click();
+function decodePushKey(x){const s=atob(x.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-x.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0))}
+$('pushInterval').onchange=()=>savePreference('pushInterval',Number($('pushInterval').value));
+$('pushEnable').onclick=async()=>{
+ if(integrationBusy||!integrationState?.pushKey)return;
+ try{
+  const permission=await Notification.requestPermission();if(permission!=='granted'){toast('Permissão de notificações não concedida.','warning');return}
+  const reg=await navigator.serviceWorker.ready;let sub=await reg.pushManager.getSubscription();if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:decodePushKey(integrationState.pushKey)});
+  const prefs={receipt:$('pushReceipt').checked,daily:$('pushDaily').checked,fund:$('pushFund').checked,interval:Number($('pushInterval').value)};savePreference('pushInterval',prefs.interval);await integrationAction('integration_push_save',{subscription:sub.toJSON(),prefs},'Notificações ativadas neste dispositivo.');
+ }catch(e){toast(e.message||'Não foi possível ativar push.','danger')}
+};
+$('pushDisable').onclick=async()=>{try{const sub=await currentSubscription();if(sub&&await integrationAction('integration_push_off',{subscription:sub.toJSON()},'Notificações desativadas.')){await sub.unsubscribe();await loadIntegrations()}}catch(e){toast(e.message,'danger')}};
+$('pushTest').onclick=async()=>{const sub=await currentSubscription();if(sub)integrationAction('integration_push_test',{subscription:sub.toJSON()},'Teste aceito pelo serviço de push. Verifique o dispositivo.')};
+function pdfReport(kind='all'){try{const pdf=new jspdf.jsPDF();let y=20;function line(s){for(const l of pdf.splitTextToSize(String(s),176)){if(y>277){pdf.addPage();y=20}pdf.text(l,17,y);y+=6}}function rows(rs){for(const r of rs)line(r.join(' | '))}pdf.setFillColor(18,61,53);pdf.rect(0,0,210,14,'F');pdf.setTextColor(18,61,53);pdf.setFontSize(16);line('FUNDO DE TROCO 360');pdf.setFontSize(11);line(kind==='fund'?'Comprovante do fundo':kind==='movement'?'Comprovante do movimento':'Relatório operacional');pdf.setTextColor(35,45,41);pdf.setFontSize(10);rows(kind==='fund'?[['Loja',session.store]]:headRows());if(kind!=='fund'){y+=5;line('MOVIMENTO');rows(movementRows());rows(denRows(state.movementCounts));if(state.countAt)line('Conferência: '+state.countAt+' | '+state.countBy);if(state.dispatch&&!state.dispatch.voided)line('Retirada: '+state.dispatch.at+' | '+state.dispatch.by)}if(kind!=='movement'){y+=5;line('FUNDO DA LOJA');rows(fundRows());rows(denRows(state.fundCounts,true));if(state.fundCountAt)line('Conferência: '+state.fundCountAt+' | '+state.fundCountBy)}if(kind==='all'){if(state.legacyCount){line('CONTAGEM CONJUNTA HISTORICA');rows(denRows(state.counts))}y+=5;line('DOCUMENTOS X');for(const r of state.records)line([r.date,r.time,'PDV '+r.pdv,money(r.amount),r.voided?'Cancelado':'Ativo'].join(' | '));y+=5;line('RANKING PDVs');for(const r of state.ranking)line('PDV '+r.pdv+' | '+money(r.amount));y+=5;line('AUDITORIA');for(const a of state.audit)line([a.at,a.by,actionNames[a.action]||a.action,a.detail].join(' | '))}for(let page=1;page<=pdf.getNumberOfPages();page++){pdf.setPage(page);pdf.setFontSize(8);pdf.setTextColor(90,110,100);pdf.text('CE '+session.store+' | Fundo de Troco 360 V3.1 | '+page+'/'+pdf.getNumberOfPages(),17,289)}pdf.save('Conferencia_'+kind+'_'+start+'_'+end+'.pdf')}catch(e){toast('Falha ao exportar PDF: '+e.message,'danger')}}
 $('pdf').onclick=()=>pdfReport();$('fundReceipt').onclick=()=>pdfReport('fund');
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('install').hidden=false});$('install').onclick=async()=>{await installEvent?.prompt();$('install').hidden=true;installEvent=null};if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 api('me').then(enter).catch(()=>showLogin());navigate('dashboard');

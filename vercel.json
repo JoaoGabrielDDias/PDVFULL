@@ -25,5 +25,11 @@
       ]
     }
   ],
-  "framework": null
+  "framework": null,
+  "crons": [
+    {
+      "path": "/api/index?action=integrations_cron",
+      "schedule": "30 2 * * *"
+    }
+  ]
 }
