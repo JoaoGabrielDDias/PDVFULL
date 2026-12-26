@@ -1,5 +1,7 @@
 import {money,addDays,normalizePDV} from './core.js';
-export const SMART_TYPES=['receipt','daily','movement','fund','duplicate','outlier','cycle','withdrawal'];
+// Pausa global temporária, inclusive para inscrições push antigas.
+export const OUTLIER_ALERTS_ENABLED=false;
+export const SMART_TYPES=['receipt','daily','movement','fund','duplicate',...(OUTLIER_ALERTS_ENABLED?['outlier']:[]),'cycle','withdrawal'];
 export const SMART_LABELS={receipt:'Comprovante pendente',daily:'Fechamentos X sem registro',movement:'Conferência do movimento',fund:'Fundo da loja',duplicate:'Possível repetição de X',outlier:'Valor atípico por PDV',cycle:'Ciclo aberto',withdrawal:'Retirada pendente'};
 const dayOf=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(now));
 const timeOf=now=>new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(now));
@@ -8,7 +10,7 @@ export function smartPrefs(input={},enabled=true){
  const b=input&&typeof input==='object'?input:{};
  const p=Object.fromEntries(SMART_TYPES.map(k=>[k,typeof b[k]==='boolean'?b[k]:enabled]));
  const list=Array.isArray(b.expectedPDVs)?b.expectedPDVs:String(b.expectedPDVs||'').split(/[,\s;]+/);
- return {...p,interval:[3,5,12,24].includes(Number(b.interval))?Number(b.interval):5,
+ return {...p,outlier:OUTLIER_ALERTS_ENABLED&&p.outlier===true,interval:[3,5,12,24].includes(Number(b.interval))?Number(b.interval):5,
  dailyTime:/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(b.dailyTime||'')?b.dailyTime:enabled?'21:00':'00:00',
  expectedPDVs:[...new Set(list.map(normalizePDV).filter(Boolean))].slice(0,30),
  fundDays:[0,7,14,30].includes(Number(b.fundDays))?Number(b.fundDays):0,
@@ -27,7 +29,7 @@ export function smartItems(facts,preferences,now=Date.now()){
  if(p.daily&&facts.missingDays?.length)add('daily','days:'+facts.missingDays.join('.'),'info','Dias sem registro de X',facts.missingDays.map(dateLabel).join(', ')+'. Confirme se houve operação nesses dias.','register','Consultar datas',range,{date:facts.missingDays.at(-1)});
  if(p.cycle&&!current?.waiting&&facts.cycleDays>=p.cycleDays)add('cycle','cycle:'+current.start+':'+p.cycleDays,'warning','Ciclo aberto há '+facts.cycleDays+' dias','Confira se o período personalizado deve ser encerrado. Nenhum fechamento será automático.','counter','Revisar ciclo',range);
  if(p.duplicate)for(const r of facts.duplicates||[])add('duplicate','dup:'+r.date+':'+r.pdv+':'+r.amount+':'+r.count,'warning','Possível repetição · PDV '+r.pdv,r.count+' X ativas de '+money(r.amount)+' em '+dateLabel(r.date)+'. Podem ser lançamentos legítimos.','register','Revisar X',range,{pdv:r.pdv,date:r.date});
- if(p.outlier)for(const r of facts.outliers||[])add('outlier','outlier:'+r.id+':'+r.amount,'warning','Valor atípico · PDV '+r.pdv,money(r.amount)+' em '+dateLabel(r.date)+'; mediana de '+money(r.median)+' em '+r.samples+' X anteriores. Confira o comprovante.','register','Revisar X',range,{pdv:r.pdv,date:r.date});
+ if(OUTLIER_ALERTS_ENABLED&&p.outlier)for(const r of facts.outliers||[])add('outlier','outlier:'+r.id+':'+r.amount,'warning','Valor atípico · PDV '+r.pdv,money(r.amount)+' em '+dateLabel(r.date)+'; mediana de '+money(r.median)+' em '+r.samples+' X anteriores. Confira o comprovante.','register','Revisar X',range,{pdv:r.pdv,date:r.date});
  if(p.fund){
   if(facts.fundRecurring)add('fund','fund-recurring:'+facts.fundCountAt,'warning','Divergência recorrente no fundo','Pelo menos duas das últimas três conferências conhecidas apresentaram diferença.','fund','Consultar fundo');
   if(p.fundDays>0&&facts.fundCountAt&&day>=addDays(dayOf(facts.fundCountAt),p.fundDays))add('fund','fund-age:'+facts.fundCountAt+':'+p.fundDays,'info','Lembrete de conferência do fundo','A última contagem foi em '+dateLabel(dayOf(facts.fundCountAt))+'. O saldo esperado continua fixo.','fund','Conferir fundo');

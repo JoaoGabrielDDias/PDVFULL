@@ -17,15 +17,16 @@ test('alertas respeitam horário, PDVs configurados e normalização; dia vazio 
  assert.equal(smartPrefs({interval:24,fundDays:14}).interval,24);
  assert.equal(smartPrefs({expectedPDVs:'121,0121,abc'}).expectedPDVs.join(','),'121');
 });
-test('mediana de PDV, repetição positiva, histórico do fundo e ciclo não alteram ledger',()=>{
+test('pausa global dos valores atípicos mantém repetição, fundo e ciclo sem alterar ledger',()=>{
  const l=fromWeeks('0254',[]);
  for(let i=0;i<5;i++)l.records.push(row('prev'+i,'2026-12-'+String(10+i).padStart(2,'0'),'121',10000));
  l.records.push(row('high','2026-12-26','0121',35000),row('rep','2026-12-26','121',35000),row('cancel','2026-12-26','121',35000,true),row('z1','2026-12-26','122',0),row('z2','2026-12-26','122',0));
  l.fundEntries=[{id:'a',at:'2026-12-01T12:00:00Z',target:48000,counts:[2,0,0,0,0,0,0,0,0,0,0,0,0]},{id:'b',at:'2026-12-02T12:00:00Z',target:48000,counts:[2,0,0,0,0,0,0,0,0,0,0,0,0]}];
  const before=structuredClone(l),f=smartFacts(l,now),items=smartItems(f,{fundDays:7,dailyTime:'20:00'},now);
  assert.equal(f.duplicates.length,1);assert.equal(f.duplicates[0].count,2);
- assert.equal(f.outliers.length,2);assert.equal(f.outliers[0].median,10000);assert.equal(f.outliers[0].samples,5);
- for(const k of ['duplicate','outlier','fund','cycle'])assert.ok(items.some(x=>x.category===k),k);
+ assert.equal(f.outliers.length,0);assert.equal(smartPrefs({outlier:true}).outlier,false);
+ for(const k of ['duplicate','fund','cycle'])assert.ok(items.some(x=>x.category===k),k);
+ assert.ok(!smartItems({...f,outliers:[{id:'old',pdv:'121',date:'2026-12-26',amount:35000,median:10000,samples:5}]},{outlier:true},now).some(x=>x.category==='outlier'));
  assert.deepEqual(l,before);
  l.periods['2026-12-10_2026-12-26']={start:'2026-12-10',end:'2026-12-26',mode:'progressive',closed:false};
  assert.equal(smartFacts(l,now).outliers.length,0);

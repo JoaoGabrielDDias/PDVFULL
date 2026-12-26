@@ -165,3 +165,7 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 - Saúde operacional calcula critérios aplicáveis do período e fundo, excluindo retirada/comprovante antes de encerrar e retiradas desnecessárias. Resumo da liderança para copiar ou compartilhar manualmente no WhatsApp.
 - Push usa as preferências do dispositivo. Configure as chaves VAPID e CRON_SECRET no ambiente Vercel (nunca no repositório), autorize o navegador e teste em Integrações. O cron padrão é diário (23h30 em São Paulo, janela de uma hora); intervalos de 3/5/12/24 horas funcionam como mínimo entre tentativas, não como promessa de entrega nesse intervalo. Para verificações mais frequentes em segundo plano, use agendamento compatível com seu plano Vercel ou um agendador autorizado que chame o endpoint cron existente. Lembretes no app aberto seguem os horários e intervalos configurados. Push não inclui valores monetários na tela bloqueada.
 - Dados existentes preservados. Não exige migração do ledger nem muda a autenticação.
+
+
+### V3.2.1 — Acesso protegido
+Login mais compacto, responsivo e com opção de mostrar senha e lembrar somente a matrícula no dispositivo. A senha continua obrigatória; nenhum token ou senha é salvo pela preferência. A detecção de valores atípicos está temporariamente desativada em todas as notificações (inclusive push e preferências antigas); os demais alertas continuam disponíveis.
