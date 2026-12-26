@@ -6,7 +6,8 @@ const dateLabel=s=>s.split('-').reverse().join('/');
 let start=weekOf(today()),end=addDays(start,6),state,session,automatic=true,loadedDay='',historyData=[],page='dashboard',pageTrail=[],chart,counts=DEN.map(()=>0),fundCounts=DEN.map(()=>0),dirtyTotal=false,dirtyFund=false,editing=null,busy=false,installEvent,toastTimer;
 const nowTime=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
 const actionNames={record:'Registro X',edit:'Correção',fund:'Fundo de caixa',void:'Cancelamento',settings:'Configuração',count:'Conferência antiga',movement_count:'Conferência do movimento',dispatch:'Retirada registrada',dispatch_void:'Cancelamento da retirada',dispatch_confirm:'Envio de comprovante confirmado',fund_count:'Conferência do fundo',close:'Fechamento',reopen:'Reabertura'};
-// Formato brasileiro: os dígitos antes da vírgula são reais, não centavos.
+// Digitação numérica: os dois últimos dígitos são centavos.
+// Ao usar a vírgula explicitamente, muda para entrada em reais com centavos.
 function formatMoneyInput(raw,complete=false){
  const plain=String(raw).replace(/\./g,'');
  if(!/^\d*(?:,\d{0,2})?$/.test(plain))return null;
@@ -15,62 +16,117 @@ function formatMoneyInput(raw,complete=false){
  const reais=(whole.replace(/^0+(?=\d)/,'')||'0').replace(/\B(?=(\d{3})+(?!\d))/g,'.');
  return reais+(complete?','+(fraction||'').padEnd(2,'0'):fraction===undefined?'':','+fraction);
 }
-const fmtInput=n=>formatMoneyInput((n/100).toFixed(2).replace('.',','),true);
+const moneyDigits=raw=>String(raw).replace(/\D/g,'');
+function formatMoneyDigits(raw){
+ const digits=moneyDigits(raw).replace(/^0+(?=\d)/,'');
+ if(!digits)return '';
+ const padded=digits.padStart(3,'0');
+ return formatMoneyInput(padded.slice(0,-2)+','+padded.slice(-2),true);
+}
+const fmtInput=n=>formatMoneyDigits(String(n));
 const moneyFields='#amount,#quickAmount,#fundAmount,#adjustAmount,.batch-amount';
 const inputRaw=raw=>String(raw).replace(/,$/,',00');
 const inputCents=raw=>cents(inputRaw(raw));
-const lastMoneyValues=new WeakMap();
-function setMoneyInput(field,next,semanticCaret){
- field.value=next;lastMoneyValues.set(field,next);
+const moneyEdits=new WeakMap(), syntheticMoneyInput=new WeakSet();
+const moneyMode=field=>{const saved=moneyEdits.get(field);return saved?.value===field.value?saved.mode:field.value?'manual':'auto'};
+function setMoneyInput(field,next,mode,semanticCaret){
+ field.value=next;moneyEdits.set(field,{value:next,mode:next?mode:'auto'});
  if(semanticCaret!==undefined){
-  let i=0,count=0;
-  while(i<next.length&&count<semanticCaret){if(next[i]!=='.')count++;i++}
+  let i=0,count=0;while(i<next.length&&count<semanticCaret){if(next[i]!=='.')count++;i++}
   field.setSelectionRange(i,i);
  }
 }
+function editMoney(value,mode,start,end,type,data=''){
+ const all=start===0&&end===value.length;
+ if(all&&/^(insert|delete)/.test(type))mode='auto';
+ if(type==='insertText'&&(data===','||data==='.')){
+  if(mode==='auto'){
+   const digits=all?'':moneyDigits(value.slice(0,start)).replace(/^0+(?=\d)/,'');
+   const next=formatMoneyInput((digits||'0')+',');
+   return {next,mode:'manual',caret:next.replace(/\./g,'').length};
+  }
+  data=',';
+ }
+ if(mode==='auto'){
+  let left=moneyDigits(value.slice(0,start)),right=moneyDigits(value.slice(end));
+  if(type.startsWith('delete')){
+   if(start===end&&type==='deleteContentBackward')left=left.slice(0,-1);
+   else if(start===end&&type==='deleteContentForward')right=right.slice(1);
+   const digits=left+right;
+   const next=digits.replace(/0/g,'')?formatMoneyDigits(digits):'';
+   return {next,mode:'auto',caret:next.replace(/\./g,'').length};
+  }
+  if(!/^\d+$/.test(data))return null;
+  const next=formatMoneyDigits(left+data+right);
+  const caret=Math.max(0,next.replace(/\D/g,'').length-right.length);
+  // Ao digitar no final, mantenha o cursor no final (incluindo a vírgula).
+  return {next,mode:'auto',caret:right.length?caret+(caret>moneyDigits(next).length-2?1:0):next.replace(/\./g,'').length};
+ }
+ let raw=value;
+ if(type.startsWith('delete')){
+  if(start===end&&type==='deleteContentBackward')start=Math.max(0,start-1);
+  else if(start===end&&type==='deleteContentForward')end=Math.min(value.length,end+1);
+  // Não transforme centavos existentes em reais ao apagar só a vírgula.
+  if(value.slice(start,end)===','&&value.slice(end).length){return {next:value,mode:'manual',caret:value.slice(0,start).replace(/\./g,'').length}}
+  raw=value.slice(0,start)+value.slice(end);data='';
+ }else{
+  if(!/^[\d,]+$/.test(data))return null;
+  if(data===','&&value.includes(',')&&!(start<=value.indexOf(',')&&end>value.indexOf(','))){
+   return {next:value,mode:'manual',caret:value.slice(0,value.indexOf(',')+1).replace(/\./g,'').length};
+  }
+  raw=value.slice(0,start)+data+value.slice(end);
+ }
+ const next=formatMoneyInput(raw);
+ if(next===null)return null;
+ const caret=raw.slice(0,start+data.length).replace(/\./g,'').length+(raw.startsWith(',')?1:0);
+ return {next,mode:'manual',caret};
+}
+function emitMoneyInput(field,result){
+ setMoneyInput(field,result.next,result.mode,result.caret);
+ syntheticMoneyInput.add(field);
+ try{field.dispatchEvent(new Event('input',{bubbles:true}))}finally{syntheticMoneyInput.delete(field)}
+}
+const moneyBefore=new WeakMap();
 document.addEventListener('focusin',e=>{
- if(e.target.matches?.(moneyFields))lastMoneyValues.set(e.target,e.target.value);
+ const field=e.target;if(field.matches?.(moneyFields))moneyEdits.set(field,{value:field.value,mode:moneyMode(field)});
 },true);
 document.addEventListener('beforeinput',e=>{
- const field=e.target;if(!field.matches?.(moneyFields))return;
- lastMoneyValues.set(field,field.value);
- if(e.inputType!=='insertText'||!e.data)return;
+ const field=e.target;if(!field.matches?.(moneyFields)||e.isComposing)return;
+ const type=e.inputType||'',data=e.data||'',mode=moneyMode(field);
  const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
- // Alguns teclados decimais exibem ponto em vez de vírgula.
- const data=e.data==='.'?',':e.data;
- if(!/^[\d,]+$/.test(data)||formatMoneyInput(field.value.slice(0,start)+data+field.value.slice(end))===null){e.preventDefault();return}
- if(data!==e.data){
-  e.preventDefault();field.setRangeText(data,start,end,'end');
-  field.dispatchEvent(new Event('input',{bubbles:true}));
- }
+ moneyBefore.set(field,{value:field.value,mode,start,end,type,data});
+ if(!e.cancelable||!(type==='insertText'||['deleteContentBackward','deleteContentForward','deleteByCut'].includes(type)))return;
+ const result=editMoney(field.value,mode,start,end,type,data);
+ e.preventDefault();moneyBefore.delete(field);if(result)emitMoneyInput(field,result);
 },true);
 document.addEventListener('input',e=>{
- const field=e.target;if(!field.matches?.(moneyFields)||e.isComposing)return;
- const caret=field.selectionStart??field.value.length;
- let raw=field.value;
- if(e.data==='.'&&raw[caret-1]==='.')raw=raw.slice(0,caret-1)+','+raw.slice(caret);
- const next=formatMoneyInput(raw);
- if(next===null){setMoneyInput(field,lastMoneyValues.get(field)||'');return}
- const semanticCaret=raw.slice(0,caret).replace(/\./g,'').length+(raw.startsWith(',')?1:0);
- if(next!==field.value)setMoneyInput(field,next,semanticCaret);else lastMoneyValues.set(field,next);
+ const field=e.target;if(!field.matches?.(moneyFields)||e.isComposing||syntheticMoneyInput.has(field))return;
+ const before=moneyBefore.get(field);moneyBefore.delete(field);
+ if(before&&['insertText','deleteContentBackward','deleteContentForward','deleteByCut'].includes(before.type)){
+  const result=editMoney(before.value,before.mode,before.start,before.end,before.type,before.data);
+  if(result)setMoneyInput(field,result.next,result.mode,result.caret);else setMoneyInput(field,before.value,before.mode);
+  return;
+ }
+ const previous=moneyEdits.get(field),mode=previous?.mode||'auto';
+ let next=mode==='auto'?formatMoneyDigits(field.value):formatMoneyInput(field.value);
+ if(next===null)next=previous?.value||'';
+ setMoneyInput(field,next,mode);
 },true);
 document.addEventListener('focusout',e=>{
  const field=e.target;if(!field.matches?.(moneyFields))return;
- const next=formatMoneyInput(field.value,true);
- if(next!==null)setMoneyInput(field,next);
+ const mode=moneyMode(field),next=formatMoneyInput(field.value,true);
+ if(next!==null)setMoneyInput(field,next,mode);
 },true);
 document.addEventListener('paste',e=>{
  const field=e.target;if(!field.matches?.(moneyFields)||!e.clipboardData)return;
  e.preventDefault();const raw=e.clipboardData.getData('text').trim();
  if(!raw)return;
  try{
-  let next;
+  const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
   if(/^\d+$/.test(raw)){
-   const from=field.selectionStart??field.value.length,to=field.selectionEnd??from;
-   next=formatMoneyInput(field.value.slice(0,from)+raw+field.value.slice(to));
-   if(next===null)throw Error('Use até duas casas decimais.');
-  }else next=fmtInput(cents(raw));
-  setMoneyInput(field,next);field.dispatchEvent(new Event('input',{bubbles:true}));
+   const result=editMoney(field.value,moneyMode(field),start,end,'insertText',raw);
+   if(!result)throw Error('Use até duas casas decimais.');emitMoneyInput(field,result);
+  }else emitMoneyInput(field,{next:fmtInput(cents(raw)),mode:'manual'});
  }catch(err){toast(err.message,'danger')}
 },true);
 const expected=()=>state.expected;
@@ -112,7 +168,7 @@ async function api(action,body,params={}){
  if(!r.ok){if(r.status===401&&action!=='login'&&action!=='me')showLogin();throw Error(d.error||'Erro na solicitação')}return d
 }
 function showLogin(){closeShareCenter();integrationState=null;closeGlobalSearch();clearReminder();closeNotifications();closeQuick();setFloating(false);setPrivacy(false);exitFocus();closeWizard();closeReceipt();quickContext='';sessionEntries=[];favoritePDVs=[];historyData=[];$('historyList').replaceChildren();if(mobileMenu.matches)setMenu(false,{focus:false});dirtyTotal=dirtyFund=false;state=null;resetRecord();pageTrail=[];navigate('dashboard',false);$('login').hidden=false;$('app').hidden=true;session=null}
-async function enter(s){session=s;readKeys=loadReadKeys();loadPreferences();$('login').hidden=true;$('app').hidden=false;$('identity').textContent=s.user+' · Loja '+s.store;$('store').textContent='LOJA '+s.store;$('demoBanner').hidden=!s.demo;await loadAuto();await pollReminders(true)}
+async function enter(s){session=s;armBackGuard();readKeys=loadReadKeys();loadPreferences();$('login').hidden=true;$('app').hidden=false;$('identity').textContent=s.user+' · Loja '+s.store;$('store').textContent='LOJA '+s.store;$('demoBanner').hidden=!s.demo;await loadAuto();await pollReminders(true)}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('button[type=submit],button');if(submit.disabled)return;submit.disabled=true;const f=new FormData(e.currentTarget);$('loginError').textContent='';try{await enter(await api('login',{user:f.get('user'),password:f.get('password')}))}catch(e){$('loginError').textContent=e.message;showLogin()}finally{submit.disabled=false}});
 async function logout(){if(busy||actionOpen())return;if((dirtyTotal||dirtyFund)&&!await askConfirm('Sair e descartar os rascunhos de contagem deste dispositivo?',{title:'Sair do sistema?',label:'Sair'}))return;setBusy(true,'Encerrando sessão…');try{await api('logout',{});clearAllDrafts();showLogin();$('loginForm').reset()}catch(e){toast(e.message,'danger')}finally{setBusy(false)}}
 $('logout').onclick=$('mobileLogout').onclick=logout;
@@ -173,7 +229,57 @@ function navigate(p,remember=true,restore=false){
  page=p;for(const key of Object.keys(pages))$(key).hidden=key!==p;$('pageTitle').textContent=pages[p];$('returnBar').hidden=p==='dashboard';document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===p));if(p==='dashboard'&&state)drawChart();if(p==='history'&&session)history();if((p==='integrations'||p==='documents')&&session){if(p==='documents'){$('documentStart').value=start;$('documentEnd').value=end}loadIntegrations()}if(p==='fund'&&session)loadFundHistory();$('periodBar').hidden=p==='fund';$('floatingActions').dataset.counting=String(p==='counter'||p==='fund');
  const position=restore?scrollPositions.get(p)||0:0;window.scrollTo(0,position);if(restore)requestAnimationFrame(()=>{if(page===p)window.scrollTo(0,position)})
 }
-$('backPage').onclick=()=>navigate(pageTrail.pop()||'dashboard',false,true);
+// Um único par de entradas de histórico mantém o botão/gesto Voltar dentro da SPA.
+const BACK_MARK='ft360BackV1';
+let backRunning=false;
+function armBackGuard(){
+ if(!session)return;
+ try{
+  const h=window.history,previous=h.state||{};
+  if(previous[BACK_MARK]==='guard')return;
+  h.replaceState({...previous,[BACK_MARK]:'base'},'');
+  h.pushState({...previous,[BACK_MARK]:'guard'},'');
+ }catch{}
+}
+function handleBackDialog(){
+ if(actionOpen()){cancelAction();return true}
+ const closers=[['shareCenter',closeShareCenter],['globalSearch',closeGlobalSearch],['quickDialog',closeQuick],['wizardDialog',closeWizard],['receiptDialog',closeReceipt],['receiptReminder',dismissReminder],['notificationDialog',closeNotifications],['imageDialog',()=>$('imageDialog').close()]];
+ // As rotinas existentes fecham apenas a camada aberta, sem registrar movimentos.
+ for(const [id,close] of closers){if($(id).open){if(id==='wizardDialog'&&wizardStep>0){wizardStep--;renderWizard()}else close();return true}}
+ const other=document.querySelector('dialog[open]');if(other){other.close();return true}
+ return false;
+}
+function hasRecordDraft(){return !!(editing||$('pdv').value||$('amount').value||[...$('batchRows').querySelectorAll('input')].some(el=>el.value))}
+async function appBack(){
+ if(!session||busy||quickSubmitting||reminderSaving)return;
+ if(actionOpen()){cancelAction();return}
+ if(backRunning)return;
+ if(handleBackDialog())return;
+ if($('app').classList.contains('privacy')){toast('Use o botão de privacidade para exibir os valores.','info');return}
+ if(!$('floatingMenu').hidden){setFloating(false);$('floatingToggle').focus();return}
+ if(mobileMenu.matches&&$('app').classList.contains('menu-open')){setMenu(false);return}
+ if(focusKind){exitFocus();return}
+ if(!$('periodForm').hidden){setPeriodExpanded(false);return}
+ if(page==='dashboard'&&!pageTrail.length){toast('Você está na visão geral. Use Sair do sistema para encerrar a sessão.','info');return}
+ backRunning=true;
+ try{
+  if(page==='register'&&hasRecordDraft()){
+   const ok=await askConfirm('Os dados digitados permanecerão em edição nesta sessão. Eles ainda não foram registrados.',{title:'Voltar sem registrar?',label:'Voltar e manter rascunho'});
+   if(!ok||!session)return;
+  }
+  navigate(pageTrail.pop()||'dashboard',false,true);
+ }finally{backRunning=false}
+}
+window.addEventListener('popstate',()=>{
+ if(!session)return;
+ armBackGuard();
+ void appBack();
+});
+// Chrome pode ignorar histórico criado sem interação: arme também na primeira interação.
+document.addEventListener('pointerdown',armBackGuard,true);
+document.addEventListener('click',armBackGuard,true);
+document.addEventListener('keydown',armBackGuard,true);
+$('backPage').onclick=()=>void appBack();
 $('homePage').onclick=()=>{pageTrail=[];navigate('dashboard',false)};
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>navigate(b.dataset.page));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));
 const draftPrefix=()=>session?'ft360-draft:'+session.store+':'+session.user+':':'';
@@ -466,7 +572,7 @@ $('amount').oninput=previewValue;$('cancelEdit').onclick=()=>resetRecord(true);
 $('recordForm').onsubmit=async e=>{e.preventDefault();if(busy||actionOpen()||!state||state.closed)return;try{const date=$('recordDate').value,time=$('recordTime').value,pdv=$('pdv').value,amount=inputCents($('amount').value);if(date<start||date>end)throw Error('A data deve pertencer ao período selecionado.');const repeated=active().some(r=>r.id!==editing?.id&&r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);if(repeated&&!await askConfirm('Este PDV já tem o mesmo valor nesta data. Confirme apenas se for outro fechamento.',{title:'Possível duplicidade',label:'Registrar mesmo assim',details:[['PDV',pdv],['Valor',money(amount)]]}))return;const ok=await mutate(editing?'edit':'record',{date,time,pdv,amount,id:editing?.id,reason:$('editReason').value,allowRepeat:repeated});if(ok){resetRecord(true);$('pdv').focus()}}catch(e){toast(e.message,'danger')}};
 function addBatchRow(pdv='',amount=''){
  if($('batchRows').children.length>=30)return;
- const div=document.createElement('div');div.className='batch-row';div.innerHTML='<input class="batch-pdv" inputmode="numeric" maxlength="8" aria-label="PDV do lote" placeholder="PDV"><input class="batch-amount" inputmode="decimal" title="Use vírgula para os centavos" aria-label="Valor do lote" placeholder="0,00"><button type="button" aria-label="Remover linha">×</button>';
+ const div=document.createElement('div');div.className='batch-row';div.innerHTML='<input class="batch-pdv" inputmode="numeric" maxlength="8" aria-label="PDV do lote" placeholder="PDV"><input class="batch-amount" inputmode="decimal" title="Digite os centavos também ou use vírgula" aria-label="Valor do lote" placeholder="0,00"><button type="button" aria-label="Remover linha">×</button>';
  div.children[0].value=pdv;div.children[1].value=amount;div.lastElementChild.onclick=()=>{div.remove();if(!$('batchRows').children.length)addBatchRow();updateBatch()};$('batchRows').append(div);
 }
 function resetBatch(){ $('batchRows').replaceChildren();addBatchRow();$('batchDate').value=today()>=start&&today()<=end?today():end;$('batchDate').min=start;$('batchDate').max=end;$('batchTime').value=nowTime();updateBatch()}
@@ -628,7 +734,7 @@ document.addEventListener('keydown',e=>{
  if(!session||busy||e.repeat||e.isComposing||document.querySelector('dialog[open]')||$('app').classList.contains('privacy')||focusKind)return;
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openGlobalSearch();return}
  if(e.target.closest?.('input,textarea,select,[contenteditable]'))return;
- if(e.altKey&&!e.ctrlKey&&!e.metaKey&&$('floatingMenu').hidden){if(e.key.toLowerCase()==='x'){e.preventDefault();openQuick()}else if(e.key.toLowerCase()==='v'){e.preventDefault();navigate(pageTrail.pop()||'dashboard',false,true)}}
+ if(e.altKey&&!e.ctrlKey&&!e.metaKey&&$('floatingMenu').hidden){if(e.key.toLowerCase()==='x'){e.preventDefault();openQuick()}else if(e.key.toLowerCase()==='v'){e.preventDefault();void appBack()}}
 });
 // Connected Edition: integrações opcionais, sem alterar o ledger.
 let integrationState=null,integrationBusy=false;
