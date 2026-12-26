@@ -6,7 +6,33 @@ const dateLabel=s=>s.split('-').reverse().join('/');
 let start=weekOf(today()),end=addDays(start,6),state,session,automatic=true,loadedDay='',historyData=[],page='dashboard',pageTrail=[],chart,counts=DEN.map(()=>0),fundCounts=DEN.map(()=>0),dirtyTotal=false,dirtyFund=false,editing=null,busy=false,installEvent,toastTimer;
 const nowTime=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
 const actionNames={record:'Registro X',edit:'Correção',fund:'Fundo de caixa',void:'Cancelamento',settings:'Configuração',count:'Conferência antiga',movement_count:'Conferência do movimento',dispatch:'Retirada registrada',dispatch_void:'Cancelamento da retirada',dispatch_confirm:'Envio de comprovante confirmado',fund_count:'Conferência do fundo',close:'Fechamento',reopen:'Reabertura'};
-const fmtInput=n=>(n/100).toFixed(2).replace('.',',');
+const formatMoneyDigits=raw=>{
+ const digits=String(raw).replace(/\D/g,'').replace(/^0+(?=\d)/,'');
+ if(!digits)return '';
+ const padded=digits.padStart(3,'0');
+ return padded.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+padded.slice(-2);
+};
+const fmtInput=n=>formatMoneyDigits(String(n));
+const moneyFields='#amount,#quickAmount,#fundAmount,#adjustAmount,.batch-amount';
+// Capture runs before the existing previews and the batch summary.
+document.addEventListener('beforeinput',e=>{
+ if(e.target.matches?.(moneyFields)&&e.inputType==='insertText'&&e.data&&!/^\d+$/.test(e.data))e.preventDefault();
+},true);
+document.addEventListener('input',e=>{
+ const field=e.target;if(!field.matches?.(moneyFields)||e.isComposing)return;
+ const next=formatMoneyDigits(field.value);
+ field.value=e.inputType?.startsWith('delete')&&next==='0,00'?'':next;
+},true);
+document.addEventListener('paste',e=>{
+ const field=e.target;if(!field.matches?.(moneyFields)||!e.clipboardData)return;
+ e.preventDefault();const raw=e.clipboardData.getData('text').trim();
+ if(!raw)return;
+ try{
+  if(!/^\d+$/.test(raw)){field.value=fmtInput(cents(raw))}
+  else {const from=field.selectionStart??field.value.length,to=field.selectionEnd??from;field.value=formatMoneyDigits(field.value.slice(0,from)+raw+field.value.slice(to))}
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+ }catch(err){toast(err.message,'danger')}
+},true);
 const expected=()=>state.expected;
 const diffClass=n=>n===null?'':n>=0?'positive':'negative';
 const diffText=n=>n===null?'Não conferido':n===0?'R$ 0,00 · Conciliado':(n>0?'+':'−')+money(Math.abs(n))+(n>0?' · Sobra':' · Falta');
@@ -400,7 +426,7 @@ $('amount').oninput=previewValue;$('cancelEdit').onclick=()=>resetRecord(true);
 $('recordForm').onsubmit=async e=>{e.preventDefault();if(busy||actionOpen()||!state||state.closed)return;try{const date=$('recordDate').value,time=$('recordTime').value,pdv=$('pdv').value,amount=cents($('amount').value);if(date<start||date>end)throw Error('A data deve pertencer ao período selecionado.');const repeated=active().some(r=>r.id!==editing?.id&&r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);if(repeated&&!await askConfirm('Este PDV já tem o mesmo valor nesta data. Confirme apenas se for outro fechamento.',{title:'Possível duplicidade',label:'Registrar mesmo assim',details:[['PDV',pdv],['Valor',money(amount)]]}))return;const ok=await mutate(editing?'edit':'record',{date,time,pdv,amount,id:editing?.id,reason:$('editReason').value,allowRepeat:repeated});if(ok){resetRecord(true);$('pdv').focus()}}catch(e){toast(e.message,'danger')}};
 function addBatchRow(pdv='',amount=''){
  if($('batchRows').children.length>=30)return;
- const div=document.createElement('div');div.className='batch-row';div.innerHTML='<input class="batch-pdv" inputmode="numeric" maxlength="8" aria-label="PDV do lote" placeholder="PDV"><input class="batch-amount" inputmode="decimal" aria-label="Valor do lote" placeholder="0,00"><button type="button" aria-label="Remover linha">×</button>';
+ const div=document.createElement('div');div.className='batch-row';div.innerHTML='<input class="batch-pdv" inputmode="numeric" maxlength="8" aria-label="PDV do lote" placeholder="PDV"><input class="batch-amount" inputmode="numeric" title="Digite os centavos também" aria-label="Valor do lote" placeholder="0,00"><button type="button" aria-label="Remover linha">×</button>';
  div.children[0].value=pdv;div.children[1].value=amount;div.lastElementChild.onclick=()=>{div.remove();if(!$('batchRows').children.length)addBatchRow();updateBatch()};$('batchRows').append(div);
 }
 function resetBatch(){ $('batchRows').replaceChildren();addBatchRow();$('batchDate').value=today()>=start&&today()<=end?today():end;$('batchDate').min=start;$('batchDate').max=end;$('batchTime').value=nowTime();updateBatch()}
