@@ -4,7 +4,7 @@ import {capabilities,pushPrefs,validateSubscription,documentInput,pushReasons} f
 import {fromWeeks} from '../lib/ledger.js';
 test('integrações são desativadas sem configuração e preferências são normalizadas',()=>{
  assert.deepEqual(capabilities({}),{drive:false,sheets:false,push:false,schedule:false});
- assert.deepEqual(pushPrefs({receipt:true,interval:1,daily:'true'}),{receipt:true,daily:false,fund:false,interval:5});
+ const p=pushPrefs({receipt:true,interval:1,daily:'true'});assert.equal(p.receipt,true);assert.equal(p.daily,false);assert.equal(p.fund,false);assert.equal(p.interval,5);assert.equal(p.dailyTime,'00:00');assert.equal(p.duplicate,false);
 });
 test('push valida endpoints permitidos e chaves, bloqueia hosts internos',()=>{
  const keys={p256dh:Buffer.alloc(65,4).toString('base64url'),auth:Buffer.alloc(16,1).toString('base64url')};

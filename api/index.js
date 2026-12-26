@@ -1,3 +1,4 @@
+import {smartFacts} from '../lib/smart.js';
 import {MongoClient} from 'mongodb';
 import {createHmac,timingSafeEqual,randomUUID,createHash} from 'node:crypto';
 import {fromWeeks,view,periodHistory,updateLedger,activeCycle,fundHistory,localDay,pendingReceipts,receiptStatuses,searchLedger} from '../lib/ledger.js';
@@ -49,9 +50,9 @@ async function cronIntegrations(){
   try{await collection.insertOne({_id:key,at:now});jobs.push(integrationBackup(l).catch(async()=>{await integrationSet({lastBackupError:true});await collection.deleteOne({_id:key})}))}catch(e){if(e.code!==11000)throw e}
  }
  if(caps.push){
-  const collection=database.collection('ft360_push'),devices=await collection.find({store:store(),enabled:true}).limit(20).toArray();
+  const facts=smartFacts(l,now),collection=database.collection('ft360_push'),devices=await collection.find({store:store(),enabled:true}).limit(20).toArray();
   for(const d of devices){
-   const prefs=pushPrefs(d.prefs),reasons=pushReasons(l,prefs,now);if(!reasons.length)continue;
+   const prefs=pushPrefs(d.prefs),reasons=pushReasons(l,prefs,now,facts);if(!reasons.length)continue;
    const cutoff=new Date(now.getTime()-prefs.interval*3600000);
    const claim=await collection.updateOne({_id:d._id,enabled:true,$or:[{lastAttempt:{$exists:false}},{lastAttempt:{$lt:cutoff}}]},{$set:{lastAttempt:now}});
    if(claim.modifiedCount)jobs.push(sendPush(d.subscription,reasons).then(()=>collection.updateOne({_id:d._id},{$set:{lastSent:new Date()}})).catch(e=>collection.updateOne({_id:d._id},{$set:e.statusCode===404||e.statusCode===410?{enabled:false}:{lastError:new Date()}})));
@@ -140,22 +141,22 @@ if(action.startsWith('integration_')){
 }
 const l=await ledger();
 if(action==='search'&&req.method==='GET')return send(200,searchLedger(l,url.searchParams.get('q')));
-if(action==='receipt_pending'&&req.method==='GET')return send(200,{pending:pendingReceipts(l),statuses:receiptStatuses(l)});
+if(action==='receipt_pending'&&req.method==='GET')return send(200,{pending:pendingReceipts(l),statuses:receiptStatuses(l),smart:smartFacts(l)});
 if(action==='receipt_confirm'&&req.method==='POST'){
  const start=String(b.start||''),end=String(b.end||''),old=l.version;
  // Valida o período exibido antes da gravação, sem criar períodos.
  view(l,start,end);
  updateLedger(l,String(b.targetStart||''),String(b.targetEnd||''),'dispatch_confirm',{version:b.version,dispatchKey:b.dispatchKey},user);
  if(l.version!==old)await persist(l,old);
- return send(200,view(l,start,end,{automatic:b.automatic===true}));
+ return send(200,{...view(l,start,end,{automatic:b.automatic===true}),smart:smartFacts(l)});
 }
 if(action==='backup'&&req.method==='GET')return send(200,{format:'ft360-ledger-v2',exportedAt:new Date().toISOString(),store:store(),ledger:l});
 if(action==='history'&&req.method==='GET')return send(200,periodHistory(l));
 if(action==='fund_history'&&req.method==='GET')return send(200,fundHistory(l));
-if(action==='active'&&req.method==='GET'){const c=activeCycle(l);return send(200,view(l,c.start,c.end,{automatic:true}));}
+if(action==='active'&&req.method==='GET'){const c=activeCycle(l);return send(200,{...view(l,c.start,c.end,{automatic:true}),smart:smartFacts(l)});}
 const start=String(url.searchParams.get('start')||b.start||''),end=String(url.searchParams.get('end')||b.end||'');
 if(!start||!end)throw fail('Atualize o aplicativo para utilizar períodos personalizados.',409);
-if(action==='state'&&req.method==='GET')return send(200,view(l,start,end));
+if(action==='state'&&req.method==='GET')return send(200,{...view(l,start,end),smart:smartFacts(l)});
 if(req.method!=='POST')throw fail('Método inválido.',405);
 if(b.automatic===true&&!['fund','fund_count','dispatch','dispatch_void','reopen'].includes(action)){
  const c=activeCycle(l);if(c.start!==start||c.end!==end)throw fail('O ciclo atual mudou. Atualize o período antes de registrar.',409);
@@ -165,5 +166,5 @@ if(action==='close'&&end>localDay())throw fail('Não é possível encerrar datas
 const old=l.version;
 updateLedger(l,start,end,action,b,user);
 if(l.version!==old)await persist(l,old);
-return send(200,view(l,start,end,{automatic:b.automatic===true}));
+return send(200,{...view(l,start,end,{automatic:b.automatic===true}),smart:smartFacts(l)});
 }catch(e){if(!e.status)console.error(e.message);return send(e.status||400,{error:e.status?e.message:(e.name==='MongoServerError'||e.name==='MongoServerSelectionError'?'Banco de dados indisponível.':e.message?.includes('Quantidades')?e.message:'Não foi possível processar a solicitação.')})}}

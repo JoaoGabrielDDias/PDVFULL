@@ -7,7 +7,7 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  try{
  assert.equal((await req('me')).status,401);assert.equal((await req('integration_status')).status,401);assert.equal((await req('integrations_cron')).status,401);assert.equal((await req('search',undefined,'&q=003')).status,401);assert.equal((await req('receipt_pending')).status,401);assert.equal((await req('backup')).status,401);assert.equal((await req('draft_get',undefined,'&kind=total')).status,401);const login=await req('login',{user:'demo',password:'demo123'});assert.equal(login.status,200);cookie=login.cookie.split(';')[0];assert.equal((await req('integration_status')).status,200);assert.equal((await req('integration_drive_test',{})).status,503);
  const a='2026-12-06',b='2026-12-19',q='&start='+a+'&end='+b;
- let s=(await req('state',undefined,q)).data;assert.equal(s.fund,48000);assert.equal(s.movement,0);assert.equal(s.expected,0);
+ let s=(await req('state',undefined,q)).data;assert.equal(s.fund,48000);assert.equal(s.movement,0);assert.equal(s.expected,0);assert.ok(s.smart&&Array.isArray(s.smart.todayPDVs));
  const draftBody={kind:'total',start:a,end:b,version:s.version,counts:Array(13).fill(0),reason:'Teste',expectedRevision:null};
  const first=await req('draft_save',draftBody);assert.equal(first.status,200);
  assert.equal((await req('draft_get',undefined,'&kind=total')).data.draft.revision,first.data.draft.revision);
@@ -19,7 +19,7 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  const r={date:'2026-12-06',time:'10:00',pdv:'003',amount:10000};assert.equal((await change('record',r)).status,200);
  assert.equal((await change('record',r)).status,409);
  assert.equal((await change('record',{...r,date:'2026-12-19',pdv:'005',amount:20000})).status,200);
- assert.equal(s.movement,30000);assert.equal(s.expected,30000);
+ assert.equal(s.movement,30000);assert.equal(s.expected,30000);assert.ok(s.smart.cycle);
  const sub=(await req('state',undefined,'&start=2026-12-14&end=2026-12-20')).data;assert.equal(sub.movement,20000);assert.equal(sub.fund,48000);
  assert.equal((await change('fund',{fund:50000})).status,200);assert.equal(s.movement,30000);assert.equal(s.expected,30000);
  const id=s.records[0].id;
@@ -36,7 +36,7 @@ test('API: fundo fixo, registros, períodos sobrepostos, edição, fechamento, s
  const byDate=(await req('search',undefined,'&q=19%2F12%2F2026')).data;assert.equal(byDate.records.length,1);assert.equal(byDate.periods[0].start,a);
  assert.equal((await req('state',undefined,q)).data.version,s.version);
  assert.equal((await change('dispatch',{reference:'Teste'})).status,200);assert.equal(s.dispatch.amount,35000);assert.equal((await change('dispatch',{})).status,409);
- const pending=(await req('receipt_pending')).data.pending;assert.equal(pending.length,1);assert.equal(pending[0].amount,35000);
+ const alertState=(await req('receipt_pending')).data;assert.ok(alertState.smart&&Array.isArray(alertState.smart.duplicates));const pending=alertState.pending;assert.equal(pending.length,1);assert.equal(pending[0].amount,35000);
  const confirm={start:'2026-12-20',end:'2026-12-20',targetStart:a,targetEnd:b,dispatchKey:pending[0].key,version:s.version};
  assert.equal((await req('receipt_confirm',{...confirm,dispatchKey:'wrong'})).status,409);
  const confirmed=await req('receipt_confirm',confirm);assert.equal(confirmed.status,200);assert.equal(confirmed.data.pendingReceipts.length,0);
