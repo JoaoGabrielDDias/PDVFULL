@@ -6,31 +6,71 @@ const dateLabel=s=>s.split('-').reverse().join('/');
 let start=weekOf(today()),end=addDays(start,6),state,session,automatic=true,loadedDay='',historyData=[],page='dashboard',pageTrail=[],chart,counts=DEN.map(()=>0),fundCounts=DEN.map(()=>0),dirtyTotal=false,dirtyFund=false,editing=null,busy=false,installEvent,toastTimer;
 const nowTime=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
 const actionNames={record:'Registro X',edit:'Correção',fund:'Fundo de caixa',void:'Cancelamento',settings:'Configuração',count:'Conferência antiga',movement_count:'Conferência do movimento',dispatch:'Retirada registrada',dispatch_void:'Cancelamento da retirada',dispatch_confirm:'Envio de comprovante confirmado',fund_count:'Conferência do fundo',close:'Fechamento',reopen:'Reabertura'};
-const formatMoneyDigits=raw=>{
- const digits=String(raw).replace(/\D/g,'').replace(/^0+(?=\d)/,'');
- if(!digits)return '';
- const padded=digits.padStart(3,'0');
- return padded.slice(0,-2).replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+padded.slice(-2);
-};
-const fmtInput=n=>formatMoneyDigits(String(n));
+// Formato brasileiro: os dígitos antes da vírgula são reais, não centavos.
+function formatMoneyInput(raw,complete=false){
+ const plain=String(raw).replace(/\./g,'');
+ if(!/^\d*(?:,\d{0,2})?$/.test(plain))return null;
+ if(!plain)return '';
+ const [whole,fraction]=plain.split(',');
+ const reais=(whole.replace(/^0+(?=\d)/,'')||'0').replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+ return reais+(complete?','+(fraction||'').padEnd(2,'0'):fraction===undefined?'':','+fraction);
+}
+const fmtInput=n=>formatMoneyInput((n/100).toFixed(2).replace('.',','),true);
 const moneyFields='#amount,#quickAmount,#fundAmount,#adjustAmount,.batch-amount';
-// Capture runs before the existing previews and the batch summary.
+const inputRaw=raw=>String(raw).replace(/,$/,',00');
+const inputCents=raw=>cents(inputRaw(raw));
+const lastMoneyValues=new WeakMap();
+function setMoneyInput(field,next,semanticCaret){
+ field.value=next;lastMoneyValues.set(field,next);
+ if(semanticCaret!==undefined){
+  let i=0,count=0;
+  while(i<next.length&&count<semanticCaret){if(next[i]!=='.')count++;i++}
+  field.setSelectionRange(i,i);
+ }
+}
+document.addEventListener('focusin',e=>{
+ if(e.target.matches?.(moneyFields))lastMoneyValues.set(e.target,e.target.value);
+},true);
 document.addEventListener('beforeinput',e=>{
- if(e.target.matches?.(moneyFields)&&e.inputType==='insertText'&&e.data&&!/^\d+$/.test(e.data))e.preventDefault();
+ const field=e.target;if(!field.matches?.(moneyFields))return;
+ lastMoneyValues.set(field,field.value);
+ if(e.inputType!=='insertText'||!e.data)return;
+ const start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
+ // Alguns teclados decimais exibem ponto em vez de vírgula.
+ const data=e.data==='.'?',':e.data;
+ if(!/^[\d,]+$/.test(data)||formatMoneyInput(field.value.slice(0,start)+data+field.value.slice(end))===null){e.preventDefault();return}
+ if(data!==e.data){
+  e.preventDefault();field.setRangeText(data,start,end,'end');
+  field.dispatchEvent(new Event('input',{bubbles:true}));
+ }
 },true);
 document.addEventListener('input',e=>{
  const field=e.target;if(!field.matches?.(moneyFields)||e.isComposing)return;
- const next=formatMoneyDigits(field.value);
- field.value=e.inputType?.startsWith('delete')&&next==='0,00'?'':next;
+ const caret=field.selectionStart??field.value.length;
+ let raw=field.value;
+ if(e.data==='.'&&raw[caret-1]==='.')raw=raw.slice(0,caret-1)+','+raw.slice(caret);
+ const next=formatMoneyInput(raw);
+ if(next===null){setMoneyInput(field,lastMoneyValues.get(field)||'');return}
+ const semanticCaret=raw.slice(0,caret).replace(/\./g,'').length+(raw.startsWith(',')?1:0);
+ if(next!==field.value)setMoneyInput(field,next,semanticCaret);else lastMoneyValues.set(field,next);
+},true);
+document.addEventListener('focusout',e=>{
+ const field=e.target;if(!field.matches?.(moneyFields))return;
+ const next=formatMoneyInput(field.value,true);
+ if(next!==null)setMoneyInput(field,next);
 },true);
 document.addEventListener('paste',e=>{
  const field=e.target;if(!field.matches?.(moneyFields)||!e.clipboardData)return;
  e.preventDefault();const raw=e.clipboardData.getData('text').trim();
  if(!raw)return;
  try{
-  if(!/^\d+$/.test(raw)){field.value=fmtInput(cents(raw))}
-  else {const from=field.selectionStart??field.value.length,to=field.selectionEnd??from;field.value=formatMoneyDigits(field.value.slice(0,from)+raw+field.value.slice(to))}
-  field.dispatchEvent(new Event('input',{bubbles:true}));
+  let next;
+  if(/^\d+$/.test(raw)){
+   const from=field.selectionStart??field.value.length,to=field.selectionEnd??from;
+   next=formatMoneyInput(field.value.slice(0,from)+raw+field.value.slice(to));
+   if(next===null)throw Error('Use até duas casas decimais.');
+  }else next=fmtInput(cents(raw));
+  setMoneyInput(field,next);field.dispatchEvent(new Event('input',{bubbles:true}));
  }catch(err){toast(err.message,'danger')}
 },true);
 const expected=()=>state.expected;
@@ -218,7 +258,7 @@ let pull=null;
 document.addEventListener('touchstart',e=>{if(page==='dashboard'&&window.scrollY<=0&&e.touches.length===1&&!e.target.closest('input,button,dialog,select')&&!$('app').classList.contains('menu-open')&&!$('quickDialog').open&&!$('notificationDialog').open&&!actionOpen()&&!busy&&!dirtyTotal&&!dirtyFund){pull={x:e.touches[0].clientX,y:e.touches[0].clientY}}else pull=null},{passive:true});
 document.addEventListener('touchend',e=>{if(!pull)return;const t=e.changedTouches[0],dy=t.clientY-pull.y,dx=Math.abs(t.clientX-pull.x);pull=null;if(page==='dashboard'&&window.scrollY<=0&&dy>110&&dy>dx*1.7)refreshCurrent()},{passive:true});
 document.addEventListener('touchcancel',()=>pull=null,{passive:true});
-$('fundForm').onsubmit=async e=>{e.preventDefault();try{const fund=cents($('fundAmount').value);if(fund!==state.storeFund&&await askConfirm('A última contagem ficará registrada e será comparada ao novo valor.',{title:'Alterar fundo esperado?',label:'Salvar fundo',details:[['Valor atual',money(state.storeFund)],['Novo valor',money(fund)]]}))await mutate('fund',{fund})}catch(e){toast(e.message,'danger')}};
+$('fundForm').onsubmit=async e=>{e.preventDefault();try{const fund=inputCents($('fundAmount').value);if(fund!==state.storeFund&&await askConfirm('A última contagem ficará registrada e será comparada ao novo valor.',{title:'Alterar fundo esperado?',label:'Salvar fundo',details:[['Valor atual',money(state.storeFund)],['Novo valor',money(fund)]]}))await mutate('fund',{fund})}catch(e){toast(e.message,'danger')}};
 function recordList(list){return list.length?list.map(r=>`<div class="item ${r.voided?'voided':''}"><div><strong>PDV ${esc(r.pdv)}</strong><small>${dateLabel(r.date)} · ${esc(r.time)} · ${esc(r.source)} ${r.voided?' · Cancelado: '+esc(r.voidReason):''}</small></div><div class="item-actions"><strong>${money(r.amount)}</strong>${r.amount===0?'<span class="pill">Zerado</span>':''}${r.hasImage?`<button data-image="${r.id}">Foto</button>`:''}${!state.closed&&!r.voided&&!r.locked?`<button data-edit="${r.id}">Editar</button><button data-void="${r.id}">Cancelar</button>`:''}</div></div>`).join(''):'<div class="empty">Nenhum movimento neste período.</div>'}
 function renderDays(){
  const last=end<today()?end:today(),rows=[];let recorded=0;
@@ -372,14 +412,14 @@ $('wizardNext').onclick=async()=>{
 };
 $('dispatch').onclick=async()=>{if(!state||busy)return;const reference=await askText('Confirme apenas se o dinheiro do movimento foi realmente separado e retirado. Este registro não transfere dinheiro.',{title:'Registrar retirada?',label:'Confirmar retirada',details:[['Valor físico',money(state.movementPhysical)]],input:{label:'Referência do malote ou observação (opcional)',required:false,maxLength:120}});if(reference!==null)mutate('dispatch',{reference})};
 $('cancelDispatch').onclick=async()=>{const reason=await askText('O cancelamento do registro não estorna o dinheiro físico.',{title:'Cancelar registro da retirada?',tone:'danger',label:'Cancelar retirada'});if(reason?.trim())mutate('dispatch_void',{reason})};
-$('settingsForm').onsubmit=async e=>{e.preventDefault();try{await mutate('settings',{mode:$('mode').value,adjustment:Number($('adjustSign').value)*cents($('adjustAmount').value||'0'),reason:$('adjustReason').value})}catch(e){toast(e.message,'danger')}};
+$('settingsForm').onsubmit=async e=>{e.preventDefault();try{await mutate('settings',{mode:$('mode').value,adjustment:Number($('adjustSign').value)*inputCents($('adjustAmount').value||'0'),reason:$('adjustReason').value})}catch(e){toast(e.message,'danger')}};
 
 let quickContext='',quickSubmitting=false,sessionEntries=[];
 function closeQuick(){if($('quickDialog').open)$('quickDialog').close()}
 function quickContextKey(){return start+':'+end+':'+Boolean(automatic)}
 function quickPreview(){
  const raw=$('quickAmount').value,pdv=$('quickPDV').value,date=$('quickDate').value,time=$('quickTime').value,h=$('quickHint');h.hidden=true;
- try{const amount=cents(raw||'0');$('quickPreview').textContent=money(amount);if(!raw.trim())return;
+ try{const amount=inputCents(raw||'0');$('quickPreview').textContent=money(amount);if(!raw.trim())return;
  const same=state?.records?.filter(r=>!r.voided&&r.date===date&&samePDV(r.pdv,pdv))||[];
  const warning=same.some(r=>r.time===time)?'Este PDV já possui X neste horário. Revise antes de salvar.':same.some(r=>r.amount===amount)?'Possível repetição: mesmo PDV e valor no dia.':amount===0?'Fechamento zerado será registrado.':'';
  h.textContent=warning;h.hidden=!warning;h.className=amount===0&&!same.length?'positive':'quick-hint-warning';
@@ -401,7 +441,7 @@ $('quickForm').onsubmit=async e=>{
  const next=e.submitter?.value==='next',context=quickContextKey();let closedForSave=false,saved=false;
  quickSubmitting=true;$('quickSave').disabled=$('quickSaveNext').disabled=true;$('quickError').hidden=true;$('quickStatus').hidden=true;
  try{
-  const {date,time,pdv,amount,repeated}=validateQuickRecord(state,{date:$('quickDate').value,time:$('quickTime').value,pdv:$('quickPDV').value,rawAmount:$('quickAmount').value},automatic);
+  const {date,time,pdv,amount,repeated}=validateQuickRecord(state,{date:$('quickDate').value,time:$('quickTime').value,pdv:$('quickPDV').value,rawAmount:inputRaw($('quickAmount').value)},automatic);
   closeQuick();closedForSave=true;
   if(repeated&&!await askConfirm('Este PDV já tem o mesmo valor nesta data. Confirme apenas se for outro fechamento.',{title:'Possível duplicidade',label:'Registrar mesmo assim',details:[['PDV',pdv],['Valor',money(amount)]]}))return;
   saved=await mutate('record',{date,time,pdv,amount,allowRepeat:repeated});if(!saved){$('quickError').textContent='Lançamento não confirmado. Consulte os registros antes de tentar novamente.';$('quickError').hidden=false}if(saved){sessionEntries.push({pdv,amount,date,time});clearQuickFields(true);renderQuickSession();$('quickSession').open=true;$('quickStatus').textContent='✓ PDV '+pdv+' · '+money(amount)+' registrado.';$('quickStatus').hidden=false;if(navigator.vibrate&&!matchMedia('(prefers-reduced-motion: reduce)').matches)try{navigator.vibrate(20)}catch{}}
@@ -420,23 +460,23 @@ function renderFavorites(){$('quickFavorites').innerHTML=favoritePDVs.map(p=>'<b
 $('quickPDV').oninput=()=>{renderFavorites();quickPreview()};
 $('quickFavorites').onclick=e=>{const b=e.target.closest('[data-favorite]');if(b){$('quickPDV').value=b.dataset.favorite;renderFavorites();quickPreview();$('quickAmount').focus()}};
 $('favoritePDV').onclick=()=>{const pdv=$('quickPDV').value.trim();if(!/^\d{1,8}$/.test(pdv)){$('quickError').textContent='Informe o PDV para favoritar.';$('quickError').hidden=false;return}if(favoritePDVs.some(x=>samePDV(x,pdv)))favoritePDVs=favoritePDVs.filter(x=>!samePDV(x,pdv));else if(favoritePDVs.length<8)favoritePDVs.push(pdv);else{$('quickError').textContent='Limite de oito favoritos.';$('quickError').hidden=false;return}savePreference('favorites',favoritePDVs);renderFavorites()};
-function previewValue(){try{$('entryValue').textContent=money(cents($('amount').value||'0'))}catch{$('entryValue').textContent='—'}}
+function previewValue(){try{$('entryValue').textContent=money(inputCents($('amount').value||'0'))}catch{$('entryValue').textContent='—'}}
 function resetRecord(keepDate=false){editing=null;$('entryTitle').textContent='Novo fechamento X';$('pdv').value='';$('amount').value='';if(!keepDate)$('recordDate').value=today()>=start&&today()<=end?today():end;$('recordTime').value=nowTime();$('recordDate').min=start;$('recordDate').max=end;$('recordDetails').open=false;$('editReason').value='';$('editReason').required=false;$('editReasonWrap').hidden=true;$('cancelEdit').hidden=true;$('saveRecord').textContent='Registrar movimento';previewValue()}
 $('amount').oninput=previewValue;$('cancelEdit').onclick=()=>resetRecord(true);
-$('recordForm').onsubmit=async e=>{e.preventDefault();if(busy||actionOpen()||!state||state.closed)return;try{const date=$('recordDate').value,time=$('recordTime').value,pdv=$('pdv').value,amount=cents($('amount').value);if(date<start||date>end)throw Error('A data deve pertencer ao período selecionado.');const repeated=active().some(r=>r.id!==editing?.id&&r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);if(repeated&&!await askConfirm('Este PDV já tem o mesmo valor nesta data. Confirme apenas se for outro fechamento.',{title:'Possível duplicidade',label:'Registrar mesmo assim',details:[['PDV',pdv],['Valor',money(amount)]]}))return;const ok=await mutate(editing?'edit':'record',{date,time,pdv,amount,id:editing?.id,reason:$('editReason').value,allowRepeat:repeated});if(ok){resetRecord(true);$('pdv').focus()}}catch(e){toast(e.message,'danger')}};
+$('recordForm').onsubmit=async e=>{e.preventDefault();if(busy||actionOpen()||!state||state.closed)return;try{const date=$('recordDate').value,time=$('recordTime').value,pdv=$('pdv').value,amount=inputCents($('amount').value);if(date<start||date>end)throw Error('A data deve pertencer ao período selecionado.');const repeated=active().some(r=>r.id!==editing?.id&&r.date===date&&samePDV(r.pdv,pdv)&&r.amount===amount);if(repeated&&!await askConfirm('Este PDV já tem o mesmo valor nesta data. Confirme apenas se for outro fechamento.',{title:'Possível duplicidade',label:'Registrar mesmo assim',details:[['PDV',pdv],['Valor',money(amount)]]}))return;const ok=await mutate(editing?'edit':'record',{date,time,pdv,amount,id:editing?.id,reason:$('editReason').value,allowRepeat:repeated});if(ok){resetRecord(true);$('pdv').focus()}}catch(e){toast(e.message,'danger')}};
 function addBatchRow(pdv='',amount=''){
  if($('batchRows').children.length>=30)return;
- const div=document.createElement('div');div.className='batch-row';div.innerHTML='<input class="batch-pdv" inputmode="numeric" maxlength="8" aria-label="PDV do lote" placeholder="PDV"><input class="batch-amount" inputmode="numeric" title="Digite os centavos também" aria-label="Valor do lote" placeholder="0,00"><button type="button" aria-label="Remover linha">×</button>';
+ const div=document.createElement('div');div.className='batch-row';div.innerHTML='<input class="batch-pdv" inputmode="numeric" maxlength="8" aria-label="PDV do lote" placeholder="PDV"><input class="batch-amount" inputmode="decimal" title="Use vírgula para os centavos" aria-label="Valor do lote" placeholder="0,00"><button type="button" aria-label="Remover linha">×</button>';
  div.children[0].value=pdv;div.children[1].value=amount;div.lastElementChild.onclick=()=>{div.remove();if(!$('batchRows').children.length)addBatchRow();updateBatch()};$('batchRows').append(div);
 }
 function resetBatch(){ $('batchRows').replaceChildren();addBatchRow();$('batchDate').value=today()>=start&&today()<=end?today():end;$('batchDate').min=start;$('batchDate').max=end;$('batchTime').value=nowTime();updateBatch()}
-function updateBatch(){const rows=[...$('batchRows').children];let total=0;for(const row of rows){try{total+=cents(row.children[1].value||'0')}catch{}}$('batchTotal').textContent=rows.length+' linha(s) · Soma dos valores: '+money(total);const disabled=!state||state.closed||(automatic&&state.cycle.waiting);$('batchPanel').querySelectorAll('input,button').forEach(el=>el.disabled=disabled)}
+function updateBatch(){const rows=[...$('batchRows').children];let total=0;for(const row of rows){try{total+=inputCents(row.children[1].value||'0')}catch{}}$('batchTotal').textContent=rows.length+' linha(s) · Soma dos valores: '+money(total);const disabled=!state||state.closed||(automatic&&state.cycle.waiting);$('batchPanel').querySelectorAll('input,button').forEach(el=>el.disabled=disabled)}
 $('addBatch').onclick=()=>{addBatchRow();updateBatch()};$('batchRows').oninput=updateBatch;
 $('saveBatch').onclick=async()=>{if(busy||actionOpen()||!state||state.closed)return;try{
  const date=$('batchDate').value,time=$('batchTime').value;if(!validDate(date)||date<start||date>end||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw Error('Informe data e horário válidos dentro do período.');
  const rows=[...$('batchRows').children].map(row=>({pdv:row.children[0].value.trim(),raw:row.children[1].value.trim()})).filter(r=>r.pdv||r.raw);
  if(!rows.length)throw Error('Adicione pelo menos um PDV e valor.');
- const entries=rows.map(r=>{if(!/^\d{1,8}$/.test(r.pdv)||!r.raw)throw Error('Preencha PDV e valor em todas as linhas.');return {pdv:r.pdv,amount:cents(r.raw),date,time}});
+ const entries=rows.map(r=>{if(!/^\d{1,8}$/.test(r.pdv)||!r.raw)throw Error('Preencha PDV e valor em todas as linhas.');return {pdv:r.pdv,amount:inputCents(r.raw),date,time}});
  if(entries.some((r,i)=>entries.slice(0,i).some(x=>samePDV(x.pdv,r.pdv))))throw Error('PDV repetido no lote. Lance fechamentos com horários diferentes individualmente.');
  for(const r of entries){if(active().some(x=>x.date===date&&x.time===time&&samePDV(x.pdv,r.pdv)))throw Error('PDV '+r.pdv+' já possui X na mesma data e hora.');const repeated=active().some(x=>x.date===date&&x.amount===r.amount&&samePDV(x.pdv,r.pdv));if(repeated&&!await askConfirm('Este PDV já tem o mesmo valor no dia. Confirme outro fechamento.',{title:'Possível duplicidade',label:'Confirmar repetição',details:[['PDV',r.pdv],['Valor',money(r.amount)]]}))return;r.allowRepeat=repeated}
  if(!await askConfirm('A regra do período determina o acumulado.',{title:'Registrar '+entries.length+' X?',label:'Salvar lote',details:[['Soma dos valores',money(entries.reduce((a,r)=>a+r.amount,0))]]}))return;
