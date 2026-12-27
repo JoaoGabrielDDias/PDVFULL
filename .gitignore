@@ -5,3 +5,13 @@ public/vendor/
 !.env.example
 .vercel/
 *.log
+
+# Credenciais e arquivos privados locais
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+service-account*.json
+backups/
+Fundo_Troco_*.json
