@@ -169,3 +169,7 @@ A V2.3 usa a mesma coleção movement_ledger_v2. O fundo global usa fundEntries;
 
 ### V3.2.1 — Acesso protegido
 Login mais compacto, responsivo e com opção de mostrar senha e lembrar somente a matrícula no dispositivo. A senha continua obrigatória; nenhum token ou senha é salvo pela preferência. A detecção de valores atípicos está temporariamente desativada em todas as notificações (inclusive push e preferências antigas); os demais alertas continuam disponíveis.
+
+
+### V3.2.2 — Auditoria em reais
+Eventos em cartões por data de auditoria (São Paulo), valores em reais, comparativos e motivos, composição, busca, filtros, paginação de 50 e exportação PDF/Excel. O detalhe persistido é preservado; quando a estrutura histórica não é reconhecida, o sistema apresenta o original sem inferir valores. Limite existente de até 500 eventos por consulta, incluindo o fundo independente. Diferenças de correção representam o lançamento, não uma nova alteração financeira.
